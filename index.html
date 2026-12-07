@@ -936,6 +936,82 @@ if (window.__FB) {
     if(/^insertFrom(Paste|Drop|PasteAsQuotation)$/.test(e.inputType||''))block(e);
   },true);
 })();
+
+/* Tiếng gõ phím kiểu bàn phím cơ khi gõ vào ô trả lời (dựng bằng Web Audio, không cần file âm thanh).
+   Nút ⌨️ nhỏ góc dưới bên trái hiện khi đang gõ để bật/tắt; lựa chọn lưu ở localStorage 'kc:on' (dùng chung mọi trang). */
+(function(){
+  if(window.__KC)return;window.__KC=1;
+  var KEY='kc:on',on=localStorage.getItem(KEY)!=='0',ctx=null,btn=null,hideT;
+  function isField(el){
+    if(!el||!el.closest)return false;
+    el=el.closest('input,textarea,[contenteditable=""],[contenteditable="true"]');if(!el)return false;
+    if(el.tagName==='INPUT'){var ty=(el.type||'text').toLowerCase();return /^(text|search|email|url|tel|number|password|)$/.test(ty)}
+    return true;
+  }
+  /* Một tiếng "tách" giòn kiểu switch clicky: tiếng sượt nhẹ (phím đi xuống) rồi tiếng click sắc, năng lượng chủ yếu 3–6 kHz,
+     đuôi ngắn ~70 ms, gần như không có tiếng trầm. Dựng sẵn một mẫu bằng code (không dùng file), mỗi lần gõ phát lại mẫu đó. */
+  function bp(x,sr,f,q){/* lọc thông dải (RBJ biquad) */
+    var w=2*Math.PI*f/sr,al=Math.sin(w)/(2*q),c=Math.cos(w),a0=1+al,b0=al/a0,b2=-al/a0,a1=-2*c/a0,a2=(1-al)/a0;
+    var y=new Float32Array(x.length),x1=0,x2=0,y1=0,y2=0;
+    for(var i=0;i<x.length;i++){var v=b0*x[i]+b2*x2-a1*y1-a2*y2;x2=x1;x1=x[i];y2=y1;y1=v;y[i]=v}return y;
+  }
+  function makeSample(sr){
+    var n=Math.floor(sr*0.09),pre=Math.floor(sr*0.008),raw=new Float32Array(n),i,t;
+    for(i=0;i<n;i++){
+      var r=Math.random()*2-1;
+      if(i<pre){raw[i]=r*0.05*(i/pre)}                       /* tiếng sượt nhẹ trước click */
+      else{t=(i-pre)/sr;
+        var e=t<0.0004?1:(t<0.0018?1-0.88*((t-0.0004)/0.0014):0.12*Math.exp(-(t-0.0018)/0.018));
+        raw[i]=r*e}
+    }
+    var hi=bp(raw,sr,4000,1.8),mid=bp(raw,sr,1100,1.0),out=new Float32Array(n),pk=0;
+    var lp=1-Math.exp(-2*Math.PI*5200/sr),z=0;/* lọc bớt tiếng rít trên 6 kHz */
+    for(i=0;i<n;i++){z+=lp*(hi[i]+0.12*mid[i]-z);out[i]=z;pk=Math.max(pk,Math.abs(z))}
+    var fade=Math.floor(sr*0.01);for(i=0;i<n;i++){out[i]=out[i]/pk*0.9;if(i>n-fade)out[i]*=(n-i)/fade}
+    var b=ctx.createBuffer(1,n,sr);b.getChannelData(0).set(out);return b;
+  }
+  var master=null,samp=null,last=0;
+  function ac(){
+    if(!ctx){var A=window.AudioContext||window.webkitAudioContext;if(!A)return null;ctx=new A();
+      master=ctx.createGain();master.gain.value=0.6;master.connect(ctx.destination);samp=makeSample(ctx.sampleRate)}
+    if(ctx.state==='suspended')ctx.resume();return ctx;
+  }
+  function play(k,rep){
+    var now=performance.now();if(now-last<45)return;last=now;          /* gõ quá nhanh thì không chồng tiếng */
+    if(!ac())return;var s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=samp;
+    var big=(k===' '||k==='Enter'),bs=(k==='Backspace'||k==='Delete');
+    s.playbackRate.value=(big?0.86:bs?1.06:1)*(0.97+Math.random()*0.06);  /* space/enter hơi trầm hơn, mỗi lần lệch rất nhẹ */
+    g.gain.value=(rep?0.45:1)*(big?1.1:1);
+    s.connect(g);g.connect(master);s.start();s.onended=function(){g.disconnect()};
+  }
+  function showBtn(){
+    if(!btn){
+      var st=document.createElement('style');
+      st.textContent='#kcBtn{position:fixed;left:12px;bottom:12px;z-index:2147483646;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.92);'+
+        'border-radius:999px;padding:5px 10px;font:600 12px/1.2 system-ui,sans-serif;color:#333;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12);'+
+        'opacity:0;transition:opacity .25s;pointer-events:none}#kcBtn.on{opacity:.9;pointer-events:auto}#kcBtn:hover{opacity:1}';
+      document.head.appendChild(st);
+      btn=document.createElement('button');btn.id='kcBtn';btn.type='button';
+      btn.addEventListener('mousedown',function(e){e.preventDefault()});/* giữ con trỏ trong ô đang gõ */
+      btn.addEventListener('click',function(){on=!on;localStorage.setItem(KEY,on?'1':'0');label();if(on)play('a')});
+      document.body.appendChild(btn);
+    }
+    var f=document.getElementById('wbFab'),r=f&&f.getClientRects().length?f.getBoundingClientRect():null;
+    btn.style.bottom=r?(innerHeight-r.top+8)+'px':'';/* tránh đè nút Sổ từ */
+    label();btn.classList.add('on');clearTimeout(hideT);
+  }
+  function label(){if(btn)btn.textContent=on?'⌨️ Tiếng gõ: bật':'⌨️ Tiếng gõ: tắt'}
+  function hideSoon(){clearTimeout(hideT);hideT=setTimeout(function(){if(btn&&!isField(document.activeElement))btn.classList.remove('on')},1500)}
+  document.addEventListener('focusin',function(e){if(isField(e.target))showBtn()},true);
+  document.addEventListener('focusout',hideSoon,true);
+  document.addEventListener('keydown',function(e){
+    if(!isField(e.target))return;if(!btn||!btn.classList.contains('on'))showBtn();
+    if(!on||e.ctrlKey||e.metaKey||e.altKey)return;
+    var k=e.key;if(!k||(k.length>1&&k!=='Enter'&&k!=='Backspace'&&k!=='Delete'&&k!=='Process'&&k!=='Unidentified'))return;
+    try{play(k,e.repeat)}catch(_){}
+  },true);
+  addEventListener('storage',function(e){if(e.key===KEY){on=e.newValue!=='0';label()}});
+})();
 </script>
 </body>
 </html>
