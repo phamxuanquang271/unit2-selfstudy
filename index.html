@@ -3336,7 +3336,7 @@ function card(){
     <div class="vgRow"><button class="vgYes" id="vgNx" disabled>Thẻ tiếp →</button></div>
     <div class="vgKeys" id="vgTip">Lật thẻ để xem nghĩa, rồi đặt câu bên dưới.</div>`
   :`<div class="vgRow"><button class="vgNo" id="vgNo" disabled>Chưa thuộc</button><button class="vgYes" id="vgYes" disabled>Đã thuộc ✓</button></div>
-    <div class="vgKeys">Phím tắt: Space lật thẻ · ← Chưa thuộc · → Đã thuộc</div>`}`;
+    <div class="vgKeys">${window.WB?'Thẻ chọn Chưa thuộc sẽ tự vào sổ từ để ôn lại. · ':''}Phím tắt: Space lật thẻ · ← Chưa thuộc · → Đã thuộc</div>`}`;
   const c=$('#vgCard');
   c.onclick=e=>{const b=e.target.closest('[data-wb]');if(b){e.stopPropagation();addWB(w);return}flip()};
   if(fix){
@@ -3345,7 +3345,7 @@ function card(){
   }else{$('#vgYes').onclick=()=>rate(true);$('#vgNo').onclick=()=>rate(false)}
   speak(w);
 }
-function addTo(w,bad){if(window.WB&&!inWB(w))WB.add({w:w.t,ctx:w.ex||'',src:(bad?'Làm sai · ':'Từ vựng · ')+NAME(w.s),quiet:!!bad,m:{pos:w.pos||'',ipa:w.ipa||'',vi:w.vi||'',en:w.en||'',ex:w.ex||'',exVi:w.tr||'',vid:w.id}})}
+function addTo(w,bad){if(window.WB&&!inWB(w))WB.add({w:w.t,ctx:w.ex||'',src:(bad==='later'?'Chưa thuộc · ':bad?'Làm sai · ':'Từ vựng · ')+NAME(w.s),quiet:!!bad,m:{pos:w.pos||'',ipa:w.ipa||'',vi:w.vi||'',en:w.en||'',ex:w.ex||'',exVi:w.tr||'',vid:w.id}})}
 function addWB(w){
   if(!window.WB||inWB(w))return;
   WB.add({w:w.t,ctx:w.ex||'',src:'Từ vựng · '+NAME(FC.sec),m:{pos:w.pos||'',ipa:w.ipa||'',vi:w.vi||'',en:w.en||'',ex:w.ex||'',exVi:w.tr||'',vid:w.id}});
@@ -3357,7 +3357,7 @@ function flip(){if(!FC||!FC.q.length||FC.T)return;const c=$('#vgCard');if(!c)ret
 function rate(ok){
   if(!FC||!FC.f||!FC.q.length)return;const w=FC.q.shift();
   if(ok){const d=load();d.k[w.id]=1;save(d);if(window.SFX)SFX.play('ok')}
-  else{FC.q.push(w);if(window.SFX)SFX.play('tick')}
+  else{FC.q.push(w);addTo(w,'later');if(window.SFX)SFX.play('tick')}  // chưa thuộc: tự vào sổ từ
   card();
 }
 
