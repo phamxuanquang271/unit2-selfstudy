@@ -3828,40 +3828,43 @@ window.__rdPractice=win=>{const fr=$$('#reads iframe').find(f=>f.contentWindow==
 
 function renderAcct(){
   const me=ME(),s=stats(),el=$('#acct');if(!el)return;
-  el.innerHTML=me?`<button class="acct" id="acctB" title="Tài khoản">👤 ${esc(me.name)} · <b>${s.score}</b> điểm${me.mode==='google'&&FBON&&!(window.FB&&FB.user)?' · <span style="color:#f1a0a0">đăng nhập lại</span>':''}</button>`
-    :`<button class="acct" id="acctB">✍️ Ghi tên để làm bài</button>`;
-  $('#acctB').onclick=()=>me?profile():welcome(true);
+  const acct=me&&me.mode==='acct',lost=acct&&FBON&&window.FB&&!FB.user;
+  el.innerHTML=acct?`<button class="acct" id="acctB" title="Tài khoản">👤 ${esc(me.name)} · <b>${s.score}</b> điểm${lost?' · <span style="color:#f1a0a0">đăng nhập lại</span>':''}</button>`
+    :`<button class="acct" id="acctB">🔑 Đăng nhập để làm bài</button>`;
+  $('#acctB').onclick=()=>acct&&!lost?profile():welcome(true);
 }
 function modal(html){const m=$('#modal');m.querySelector('.mbox').innerHTML=html;m.hidden=false;return m}
 function closeModal(){$('#modal').hidden=true}
+/* đăng nhập bằng tài khoản thầy/cô cấp (giống trang Góc học); bài làm lưu theo tài khoản */
 function welcome(force){
   if(window.__VIEW)return;
-  if(!force&&ME())return;
-  const m=modal(`<h3>Chào bạn! 👋</h3><p>Ghi tên của bạn để bắt đầu làm bài. Điểm sẽ được lưu và xếp hạng cùng cả lớp.</p>
-    <label>Họ và tên<input type="text" id="mName" maxlength="40" placeholder="VD: Nguyễn Minh Anh" autocomplete="name"></label>
+  const me=ME();if(!force&&me&&me.mode==='acct')return;
+  const old=me&&me.mode!=='acct';
+  const m=modal(`<h3>Đăng nhập 👋</h3><p>Dùng tài khoản thầy/cô đã gửi cho bạn (giống trang Góc học). Bài làm và điểm được lưu vào tài khoản này.${old?' Bài bạn đã làm trên máy này sẽ được chuyển vào tài khoản.':''}</p>
+    <label>Tên đăng nhập<input type="text" id="mUs" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="VD: minhanh"></label>
+    <label>Mật khẩu<input type="password" id="mPw" maxlength="40" autocomplete="current-password"></label>
     <div class="merr" id="mErr"></div>
-    ${FBON?`<button class="btn" id="mG">Đăng nhập Google <span class="note" style="color:#dfe">(giữ bài trên mọi máy)</span></button>
-    <button class="btn alt" id="mA">Chỉ dùng tên trên máy này</button>`:`<button class="btn" id="mL">Lưu tên</button>`}`);
-  const val=()=>{const n=$('#mName').value.trim().replace(/\s+/g,' ');
-    if(n.length<2){$('#mErr').textContent='Hãy nhập họ tên của bạn.';return null}return {name:n,cls:''}};
-  $('#mName').focus();$('#mName').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();($('#mA')||$('#mL')).click()}});
-  if($('#mL'))$('#mL').onclick=()=>{const v=val();if(!v)return;store.set('me',{...v,mode:'local'});closeModal();renderAcct()};
-  if($('#mG'))$('#mG').onclick=async()=>{const v=val();if(!v)return;$('#mErr').textContent='Đang mở cửa sổ đăng nhập…';
-    try{const u=await FB.google();await afterLogin({...v,mode:'google',uid:u.uid})}catch(e){$('#mErr').textContent=loginErr(e)}};
-  if($('#mA'))$('#mA').onclick=async()=>{const v=val();if(!v)return;$('#mErr').textContent='Đang lưu…';
-    try{const u=await FB.anon();await afterLogin({...v,mode:'anon',uid:u.uid})}catch(e){$('#mErr').textContent=loginErr(e)}};
-  if(!FBON||window.FB)return;$('#mErr').textContent='Đang kết nối…';addEventListener('fb-ready',()=>{const e=$('#mErr');if(e&&e.textContent==='Đang kết nối…')e.textContent=''},{once:true});
+    <button class="btn" id="mGo">Đăng nhập</button><p class="note" style="margin:10px 0 0">Quên mật khẩu? Hỏi thầy/cô nhé.</p>`);
+  const go=async()=>{const us=$('#mUs').value.trim().toLowerCase(),pw=$('#mPw').value;
+    if(!us||!pw){$('#mErr').textContent='Nhập đủ tên đăng nhập và mật khẩu.';return}
+    if(!/^[a-z0-9._-]{3,20}$/.test(us)){$('#mErr').textContent='Tên đăng nhập chưa đúng.';return}
+    $('#mErr').textContent='Đang đăng nhập…';$('#mGo').disabled=true;
+    try{await fbReady();const u=await FB.pw(us,pw);let p=null;try{p=await FB.who(u.uid)}catch(e){}
+      if(!p||!p.name){await FB.out().catch(()=>{});$('#mErr').textContent='Tài khoản chưa được xếp lớp. Báo thầy/cô nhé.';return}
+      await afterLogin({name:p.name,cls:'',mode:'acct',uid:u.uid})}
+    catch(e){$('#mErr').textContent=loginErr(e)}finally{const b=$('#mGo');if(b)b.disabled=false}};
+  $('#mGo').onclick=go;['mUs','mPw'].forEach(i=>$('#'+i).addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();go()}}));
+  $('#mUs').focus();
 }
 function loginErr(e){const c=(e&&e.code)||'';
-  if(c.includes('popup-closed')||c.includes('cancelled'))return 'Cửa sổ đăng nhập Google đã bị đóng trước khi xong. Thử lại, hoặc bấm “Chỉ dùng tên trên máy này”.';
-  if(c.includes('popup-blocked'))return 'Trình duyệt chặn cửa sổ đăng nhập. Hãy cho phép popup rồi thử lại.';
-  if(c.includes('unauthorized-domain'))return 'Trang này chưa được phép đăng nhập. Báo thầy/cô nhé.';
-  if(c.includes('operation-not-allowed'))return 'Cách đăng nhập này đang tắt. Hãy dùng cách còn lại.';
+  if(c.includes('invalid-credential')||c.includes('wrong-password')||c.includes('user-not-found')||c.includes('invalid-email'))return 'Sai tên đăng nhập hoặc mật khẩu.';
+  if(c.includes('too-many-requests'))return 'Nhập sai nhiều lần quá. Đợi vài phút rồi thử lại nhé.';
+  if(c.includes('user-disabled'))return 'Tài khoản này đang bị khoá. Báo thầy/cô nhé.';
   return 'Chưa kết nối được (kiểm tra mạng) rồi thử lại.'}
 async function afterLogin(me){
   // lấy tiến độ đã lưu trên mạng (nếu có) rồi gộp với máy này
   try{const remote=await FB.pull(me.uid);if(remote)mergeProgress(remote)}catch(e){}
-  const old=ME();store.set('me',{...(old&&old.uid===me.uid?old:{}),...me});closeModal();renderAcct();syncNow();
+  const old=ME();store.set('me',{...(old&&old.uid===me.uid?old:{}),...me});try{localStorage.setItem('hw:me',JSON.stringify({name:me.name,mode:'google',uid:me.uid}))}catch(e){}closeModal();renderAcct();syncNow();
   const cur=(location.hash||'#home').slice(1);go(cur,false);
 }
 function mergeProgress(json){
@@ -3876,25 +3879,16 @@ function mergeProgress(json){
 }
 function profile(){
   const me=ME(),s=stats();
-  const m=modal(`<h3>${esc(me.name)}</h3><p class="note">${me.mode==='google'?'Đăng nhập Google: bài làm được lưu trên mọi máy.':me.mode==='anon'?'Chỉ dùng tên: bài làm lưu trên máy này.':'Bài làm lưu trên máy này.'}</p>
+  const m=modal(`<h3>${esc(me.name)}</h3><p class="note">Đăng nhập bằng tài khoản thầy/cô cấp: bài làm được lưu vào tài khoản, mở trên máy nào cũng có.</p>
     <div class="mstat"><div><b>${s.score}</b><span>điểm</span></div><div><b>${s.answered}</b><span>câu đã làm</span></div><div><b>${s.done}</b><span>bài đã xong</span></div></div>
-    <label>Họ và tên<input type="text" id="mName" maxlength="40" value="${esc(me.name)}"></label>
-    <div class="merr" id="mErr"></div>
-    <button class="btn" id="mSave">Lưu</button>
-    ${me.mode==='google'&&FBON&&!(window.FB&&FB.user)?`<button class="btn alt" id="mRe">Đăng nhập Google lại</button>`:''}
-    ${me.mode==='local'&&FBON?`<button class="btn alt" id="mUp">Lên bảng xếp hạng (đăng nhập Google)</button>`:''}
-    <button class="btn alt" id="mOut">${me.mode==='google'?'Đăng xuất':'Đổi người dùng'}</button>
+    <button class="btn alt" id="mOut">Đăng xuất</button>
     <button class="lnk" id="mClose">Đóng</button>`);
   $('#mClose').onclick=closeModal;
-  $('#mSave').onclick=()=>{const n=$('#mName').value.trim().replace(/\s+/g,' ');if(n.length<2){$('#mErr').textContent='Hãy nhập họ tên của bạn.';return}
-    store.set('me',{...ME(),name:n,cls:''});closeModal();renderAcct();syncNow()};
-  if($('#mRe'))$('#mRe').onclick=async()=>{try{const u=await FB.google();await afterLogin({...ME(),uid:u.uid,mode:'google'})}catch(e){$('#mErr').textContent=loginErr(e)}};
-  if($('#mUp'))$('#mUp').onclick=async()=>{try{const u=await FB.google();await afterLogin({...ME(),uid:u.uid,mode:'google'})}catch(e){$('#mErr').textContent=loginErr(e)}};
   $('#mOut').onclick=async()=>{
-    const warn=me.mode==='google'?'Đăng xuất? Bài làm đã lưu trên mạng, lần sau đăng nhập lại sẽ có.':'Đổi người dùng sẽ XOÁ bài làm của bạn trên máy này. Tiếp tục?';
-    if(!confirm(warn))return;
-    if(me.mode==='google')await syncNow();
+    if(!confirm('Đăng xuất? Bài làm đã lưu vào tài khoản, lần sau đăng nhập lại sẽ có.'))return;
+    await syncNow();
     try{if(window.FB)await FB.out()}catch(e){}
+    try{localStorage.removeItem('hw:me')}catch(e){}
     Object.keys(localStorage).filter(k=>k.startsWith('u2:')||RDKEYS.includes(k)).forEach(k=>localStorage.removeItem(k));
     location.reload();
   };
@@ -3904,10 +3898,10 @@ let syncT=null;
 function syncSoon(){clearTimeout(syncT);syncT=setTimeout(syncNow,2500)}
 async function syncNow(){
   clearTimeout(syncT);const me=ME();
-  if(!FBON||!window.FB||!FB.user||!me||!me.uid||FB.user.uid!==me.uid||me.mode==='local')return;
+  if(!FBON||!window.FB||!FB.user||!me||!me.uid||FB.user.uid!==me.uid||me.mode!=='acct')return;
   const data={};Object.keys(localStorage).filter(k=>(k.startsWith('u2:')&&!['u2:later','u2:review','u2:resetSeen'].includes(k))||RDKEYS.includes(k)).forEach(k=>data[k]=localStorage.getItem(k));
   const s=stats();
-  try{await FB.push(me.uid,{name:me.name,cls:me.cls||'',score:s.score,answered:Math.min(400,s.answered),done:Math.min(100,s.done),mode:me.mode},JSON.stringify(data))}catch(e){}
+  try{await FB.push(me.uid,{name:me.name,cls:me.cls||'',score:s.score,answered:Math.min(400,s.answered),done:Math.min(100,s.done),mode:'google'},JSON.stringify(data))}catch(e){}
 }
 addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')syncNow()});
 
@@ -3949,11 +3943,17 @@ function afterRender(){
     const box=$(`#it-${ex}-${k} .rs`)||$(`#c-${ex}-${k} .rs`)||$(`#gw-${ex}-${k} td`);
     if(box&&!box.querySelector('.tov'))box.insertAdjacentHTML('beforeend',`<div class="tov">✏️ Thầy/cô chấm lại: <b>${v?'Đúng':'Sai'}</b></div>`)});
 }
-/* vào từ trang Bài tập về nhà (cùng tên miền, đã đăng nhập): dùng luôn tên + tài khoản đó, không hỏi lại */
-function hwAdopt(){if(ME()||window.__VIEW||!window.FB||!FB.user)return false;
-  let h;try{h=JSON.parse(localStorage.getItem('hw:me'))}catch(e){}
-  if(!h||h.uid!==FB.user.uid||!h.name)return false;afterLogin({name:h.name,cls:'',mode:h.mode==='google'?'google':'anon',uid:h.uid});return true}
-addEventListener('fb-auth',()=>{if(hwAdopt())return;renderAcct();syncSoon();pullReview()});
+/* đã đăng nhập ở trang Góc học (cùng tên miền) bằng tài khoản thầy/cô cấp: dùng luôn, không hỏi lại.
+   Phiên Google / ẩn danh cũ không còn dùng: đăng xuất và hỏi đăng nhập bằng tài khoản. */
+async function hwAdopt(){if(window.__VIEW||!window.FB)return false;const me=ME(),u=FB.user;
+  if(u&&!FB.isPw(u)){try{await FB.out()}catch(e){}return true}
+  if(!u)return false;
+  if(me&&me.mode==='acct'&&me.uid===u.uid)return false;
+  if(me&&me.mode==='acct'&&me.uid!==u.uid)Object.keys(localStorage).filter(k=>k.startsWith('u2:')||RDKEYS.includes(k)).forEach(k=>localStorage.removeItem(k));  // máy này vừa đổi sang tài khoản khác
+  let h=null;try{h=JSON.parse(localStorage.getItem('hw:me'))}catch(e){}
+  let name=h&&h.uid===u.uid&&h.name;if(!name){try{const p=await FB.who(u.uid);name=p&&p.name}catch(e){}}
+  if(!name)return false;await afterLogin({name,cls:'',mode:'acct',uid:u.uid});return true}
+addEventListener('fb-auth',async()=>{if(await hwAdopt())return;renderAcct();syncSoon();pullReview();if(window.FB&&!FB.user)welcome(false)});
 addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pullReview()});
 renderAcct();
 welcome(false);
@@ -3972,8 +3972,9 @@ if (window.__FB) {
     const auth = A.getAuth(app), db = F.getFirestore(app);
     const FB = {
       user: null,
-      async google() { const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return (await A.signInWithPopup(auth, p)).user; },
-      async anon() { return auth.currentUser && auth.currentUser.isAnonymous ? auth.currentUser : (await A.signInAnonymously(auth)).user; },
+      async pw(us, p) { return (await A.signInWithEmailAndPassword(auth, us + '@' + (window.__FB.authDomain || 'hs.local'), p)).user; },
+      async who(uid) { const s = await F.getDoc(F.doc(db, 'hw_board', uid)); return s.exists() ? s.data() : null; },
+      isPw(u) { return !!u && !u.isAnonymous && (!u.providerData || !u.providerData.length || u.providerData.some(x => x.providerId === 'password')); },
       async out() { await A.signOut(auth); },
       async push(uid, summary, data) {
         await Promise.all([
