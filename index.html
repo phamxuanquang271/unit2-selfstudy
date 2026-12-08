@@ -3516,6 +3516,7 @@ VG.loadSay=loadSay;
 window.VG=VG;
 })();
 
+window.__HWLESSON='u2';
 
 </script>
 <script>
@@ -4024,6 +4025,8 @@ if (window.__FB) {
           const ref = F.doc(db, 'hw_progress', uid), s = await tx.get(ref);
           let d = {}; try { d = s.exists() ? JSON.parse(s.data().data) : {}; } catch (e) { d = {}; }
           d.time = d.time || {}; d.time[k] = d.time[k] || {}; d.time[k].site = (d.time[k].site | 0) + add;
+          const lid = window.__HWLESSON || (window.__CR && window.__CR.pfx);   // giờ theo từng bài (cho việc giao 'mỗi ngày tối thiểu X phút')
+          if (lid) { d.lday = d.lday || {}; const L = d.lday[lid] = d.lday[lid] || {}; L[k] = (L[k] | 0) + add; Object.keys(L).forEach(x => { if (x < day(new Date(Date.now() - 70 * 864e5))) delete L[x]; }); }
           const cut = day(new Date(Date.now() - 70 * 864e5)); Object.keys(d.time).forEach(x => { if (x < cut) delete d.time[x]; });
           tx.set(ref, { data: JSON.stringify(d), updated: F.serverTimestamp() });
         });
