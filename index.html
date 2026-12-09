@@ -172,12 +172,26 @@ main.wide{max-width:none;padding:0}
 #reads{display:none}#reads.on{display:block}
 #reads iframe{display:block;width:100%;border:0;background:var(--paper)}
 .rdbar{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 16px;background:var(--night2);color:#d9d0bd;font-size:14px;flex-wrap:wrap}
+.uprog{height:4px;background:rgba(255,255,255,.08)}.uprog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gilt),var(--gilt2));transition:width .6s}
+nav.tabs button.dn::after{content:' ✓';color:#8fd19e;font-weight:800}
+.pbox{margin-top:18px;max-width:600px}
+.pbox .pt{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-weight:700;color:var(--gilt2);margin-bottom:8px}
+.pbox .pt big{font-family:var(--serif);font-size:34px;line-height:1;color:#fff}
+.pbar{height:12px;background:rgba(255,255,255,.12);border-radius:99px;overflow:hidden}
+.pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--gilt),var(--gilt2));border-radius:99px;transition:width .6s}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
+.chips span{background:rgba(255,255,255,.08);border:1px solid rgba(241,213,138,.25);border-radius:99px;padding:4px 11px;font-size:13px;color:#e9dfc8}
+.pbox .fin{color:#8fd19e;font-weight:700;margin:0}
+.tile.dn{border-color:var(--ok);background:#f3f8f2}.tile .ok{color:var(--ok);font-weight:700}
+.secprog{margin-top:12px;max-width:420px}.secprog .t{font-size:13.5px;color:var(--slate);font-weight:600;margin-bottom:5px}.secprog .meter{height:8px}
+.rdbar .rdp{font-size:13px;color:var(--gilt2);font-weight:700}
+.ptoast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;background:var(--night);color:#f4ecdb;border:2px solid var(--gilt);border-radius:14px;padding:12px 20px;font-weight:700;z-index:60;transition:.35s;box-shadow:0 10px 30px rgba(0,0,0,.25)}.ptoast.on{opacity:1;transform:translate(-50%,0)}
 .rdbar b{font-family:var(--serif);font-size:18px;color:#f4ecdb}
 @media (max-width:640px){header.top{position:static}.opts,.res{margin-left:0}.exh .sc{margin-left:0;width:100%}main{padding:16px 12px 60px}.ex{padding:14px}}
 </style>
 </head>
 <body>
-<header class="top"><div class="bar"><div class="brand">UNIT 2 · ESCAPE ARTISTS</div><nav class="tabs" id="tabs"></nav><div id="acct"></div></div></header>
+<header class="top"><div class="bar"><div class="brand">UNIT 2 · ESCAPE ARTISTS</div><nav class="tabs" id="tabs"></nav><div id="acct"></div></div><div class="uprog" id="uprog" title="Tiến độ cả unit"><i></i></div></header>
 <main id="app"></main>
 <div id="reads"></div>
 <div class="modal" id="modal" hidden><div class="mbox"></div></div>
@@ -3543,28 +3557,51 @@ function go(id,push=true){
   if(!s||!s.link){$('#reads').classList.remove('on');$('#app').hidden=false}
   if(s&&window.VG&&!VG.ok(id)){$('#reads').classList.remove('on');$('#app').hidden=false;VG.gate(id,()=>go(id,false));if(push)history.replaceState(null,'','#'+id);return} // học từ vựng trước khi vào phần
   if(id==='rank'){rankPage()}else if(!s){home()}else if(s.link){linkPage(s)}else{section(s);afterRender()}
-  if(push)history.replaceState(null,'','#'+id);window.scrollTo({top:0});
+  if(push)history.replaceState(null,'','#'+id);window.scrollTo({top:0});paintProg();
 }
 function secStat(s){const ex=s.ex.filter(e=>GRADED(e.type));let done=0,sc=0,tot=0;ex.forEach(e=>{const st=store.get(e.id);if(st&&st.done){const d=Object.values(st.done);if(st.checked)done++;sc+=d.filter(Boolean).length;tot+=d.length}});return {n:ex.length,done,sc,tot}}
 const lockTxt=id=>{if(!window.VG||VG.ok(id))return '';const nd=VG.need(id),l=VG.left(id),t=VG.total(id);return nd==='fix'?`🔒 Còn ${VG.fixLeft(id)} từ cần ôn lại`:nd==='retest'?'🔒 Còn phần kiểm tra lại từ vựng':nd==='test'?`🔒 Còn bài kiểm tra từ vựng (${VG.tests(id)} câu)`:l===t?`🔒 Học ${t} từ vựng để mở`:`🔒 Còn ${l}/${t} từ chưa thuộc`};
+/* ---------- tiến độ: câu đã làm (lần đầu) + từ vựng đã thuộc ---------- */
+function secProg(s){const f={...FIRST(),...(REVIEW().ov||{})};let a=0,n=0;
+  if(s.link){n=s.total||0;a=Object.keys(f).filter(k=>k.startsWith(s.id+':')).length}
+  else s.ex.forEach(e=>{if(e.type==='open'||e.type==='write'){const st=store.get(e.id)||{};n++;if(st.ofb||(st.fb&&Object.keys(st.fb).length))a++;return}  // câu hỏi mở / bài viết: tính là đã làm khi đã gửi để nhận xét
+    if(!GRADED(e.type))return;const K=KEYS(e);n+=K.length;a+=K.filter(k=>(e.id+':'+k) in f).length});
+  const vt=window.VG?VG.total(s.id):0,vk=vt?vt-VG.left(s.id):0,vok=!window.VG||VG.ok(s.id);a=Math.min(a,n);
+  return {a,n,vt,vk,vok,pct:n+vt?Math.round((a+vk)/(n+vt)*100):0}}
+const secDone=p=>!!(p.n||p.vt)&&p.a>=p.n&&p.vk>=p.vt&&p.vok;
+function unitProg(){const P={a:0,n:0,vt:0,vk:0,secs:0,sd:0};SECS.forEach(s=>{const p=secProg(s);P.a+=p.a;P.n+=p.n;P.vt+=p.vt;P.vk+=p.vk;if(p.n||p.vt){P.secs++;if(secDone(p))P.sd++}});
+  P.pct=P.n+P.vt?Math.round((P.a+P.vk)/(P.n+P.vt)*100):0;return P}
+const secProgHTML=p=>`<div class="t">Tiến độ phần này: ${p.n?`${p.a}/${p.n} câu đã làm`:''}${p.n&&p.vt?' · ':''}${p.vt?`${p.vk}/${p.vt} từ đã thuộc`:''}${secDone(p)?' · ✓ Đã xong':''}</div><div class="meter"><i style="width:${p.pct}%"></i></div>`;
+let progSeen=null;
+function paintProg(){if(!$('#tabs button'))return;const P=unitProg(),b=$('#uprog i');
+  if(b)b.style.width=P.pct+'%';$('#uprog').title=`Tiến độ cả unit: ${P.pct}%`;
+  const t=$('#tabs [data-s=home]');if(t)t.textContent=`Tổng quan · ${P.pct}%`;
+  const now=new Set();SECS.forEach(s=>{const d=secDone(secProg(s));if(d)now.add(s.id);const x=$(`#tabs [data-s="${s.id}"]`);if(x)x.classList.toggle('dn',d)});
+  const sp=$('#secprog');if(sp)sp.innerHTML=secProgHTML(secProg(SECS.find(x=>x.id===sp.dataset.s)));
+  $$('#reads .rdp').forEach(el=>{const p=secProg(SECS.find(x=>x.id===el.dataset.s));el.textContent=`${p.a}/${p.n} câu đã làm`});
+  if(progSeen&&!window.__VIEW){const nw=SECS.filter(s=>now.has(s.id)&&!progSeen.has(s.id));if(nw.length)ptoast(P.sd===P.secs?'🎉 Bạn đã hoàn thành cả unit!':`🎉 Xong phần ${nw[0].title.replace(/ · .*/,'')} · tiến độ unit ${P.pct}%`)}
+  progSeen=now}
+function ptoast(msg){let el=$('#ptoast');if(!el){el=document.createElement('div');el.id='ptoast';el.className='ptoast';document.body.appendChild(el)}
+  el.textContent=msg;el.classList.add('on');if(window.SFX)SFX.play('done');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),3800)}
 function home(){
-  $('#app').innerHTML=`<section class="hero"><div class="ey">UNIT 2 · SELF-STUDY</div><h1>Escape Artists</h1>${(()=>{const me=ME(),st=stats();return `<p style="margin-top:14px;color:var(--gilt2);font-weight:700">${me?`${esc(me.name)} · `:''}${st.score} điểm · ${st.answered}/${MAXQ} câu đã làm</p>`})()}</section>
-  <div class="grid">${SECS.map(s=>{if(s.link)return `<button class="tile" data-s="${s.id}"><span class="pg">${esc(s.pages)} · BÀI ĐỌC</span><b>${esc(s.title)}</b><span class="st">${lockTxt(s.id)||'Vào bài đọc →'}</span></button>`;
-    const st=secStat(s),p=st.n?st.done/st.n:0;
-    return `<button class="tile" data-s="${s.id}"><span class="pg">${esc(s.pages)}</span><b>${esc(s.title)}</b><span class="st">${lockTxt(s.id)||`${st.done}/${st.n} bài đã xong${st.tot?` · ${st.sc}/${st.tot} câu đúng`:''}`}</span><div class="meter"><i style="width:${Math.round(p*100)}%"></i></div></button>`}).join('')}</div>`;
-  $$('.tile[data-s]').forEach(t=>t.onclick=()=>go(t.dataset.s));
+  $('#app').innerHTML=`<section class="hero"><div class="ey">UNIT 2 · SELF-STUDY</div><h1>Escape Artists</h1>${(()=>{const me=ME(),st=stats(),P=unitProg(),nx=SECS.find(s=>!secDone(secProg(s)));return `<div class="pbox"><div class="pt"><span>${me?`${esc(me.name)} · `:''}Tiến độ cả unit</span><big>${P.pct}%</big></div><div class="pbar"><i style="width:${P.pct}%"></i></div><div class="chips"><span>✏️ ${P.a}/${P.n} câu & bài viết đã làm</span>${P.vt?`<span>📚 ${P.vk}/${P.vt} từ vựng đã thuộc</span>`:''}<span>✅ ${P.sd}/${P.secs} phần đã xong</span><span>⭐ ${st.score} điểm</span></div>${nx?`<button class="btn gilt" id="goNext" data-s="${nx.id}">${P.a+P.vk?'Học tiếp':'Bắt đầu'}: ${esc(nx.title.replace(/ · .*/,''))} →</button>`:'<p class="fin">🎉 Bạn đã hoàn thành cả unit!</p>'}</div>`})()}</section>
+  <div class="grid">${SECS.map(s=>{const pr=secProg(s),dn=secDone(pr),ok=dn?'<span class="ok">✓ Đã xong · </span>':'';
+    if(s.link)return `<button class="tile${dn?' dn':''}" data-s="${s.id}"><span class="pg">${esc(s.pages)} · BÀI ĐỌC</span><b>${esc(s.title)}</b><span class="st">${ok}${lockTxt(s.id)||(pr.a?`${pr.a}/${pr.n} câu Practice đã làm`:'Vào bài đọc →')}</span><div class="meter"><i style="width:${pr.pct}%"></i></div></button>`;
+    const st=secStat(s);
+    return `<button class="tile${dn?' dn':''}" data-s="${s.id}"><span class="pg">${esc(s.pages)}</span><b>${esc(s.title)}</b><span class="st">${ok}${lockTxt(s.id)||`${pr.a}/${pr.n} câu đã làm${st.tot?` · ${st.sc}/${st.tot} câu đúng`:''}`}</span><div class="meter"><i style="width:${pr.pct}%"></i></div></button>`}).join('')}</div>`;
+  $$('.tile[data-s],#goNext').forEach(t=>t.onclick=()=>go(t.dataset.s));
 }
 function linkPage(s){
   $('#app').hidden=true;const R=$('#reads');R.classList.add('on');
   let f=$(`#rd-${s.id}`);
-  if(!f){R.insertAdjacentHTML('beforeend',`<div id="rd-${s.id}" class="rd"><div class="rdbar"><span><span class="note" style="color:#c9bfa8">${esc(s.pages)}</span> · <b>${esc(s.title)}</b></span><a href="${s.href}" target="_blank" rel="noopener" style="color:var(--gilt2);font-size:13px">Mở toàn màn hình ↗</a></div><iframe src="${s.href}${window.__VIEW?'?view=1':''}" title="${esc(s.title)}" allow="autoplay; microphone"></iframe></div>`);f=$(`#rd-${s.id}`)}
+  if(!f){R.insertAdjacentHTML('beforeend',`<div id="rd-${s.id}" class="rd"><div class="rdbar"><span><span class="note" style="color:#c9bfa8">${esc(s.pages)}</span> · <b>${esc(s.title)}</b> · <span class="rdp" data-s="${s.id}"></span></span><a href="${s.href}" target="_blank" rel="noopener" style="color:var(--gilt2);font-size:13px">Mở toàn màn hình ↗</a></div><iframe src="${s.href}${window.__VIEW?'?view=1':''}" title="${esc(s.title)}" allow="autoplay; microphone"></iframe></div>`);f=$(`#rd-${s.id}`)}
   $$('#reads .rd').forEach(x=>x.hidden=x!==f);fitReads();
 }
 function fitReads(){const h=$('header.top').getBoundingClientRect().height,bar=34;$$('#reads iframe').forEach(fr=>fr.style.height=Math.max(420,innerHeight-h-bar)+'px')}
 addEventListener('resize',fitReads);
 function section(s){
   const i=SECS.indexOf(s),nx=SECS[i+1];
-  $('#app').innerHTML=`<div class="sechead"><div class="ey">${esc(s.pages)}</div><h2>${esc(s.title)}</h2><p>${esc(s.desc)}</p></div>${s.ex.map(exHTML).join('')}
+  $('#app').innerHTML=`<div class="sechead"><div class="ey">${esc(s.pages)}</div><h2>${esc(s.title)}</h2><p>${esc(s.desc)}</p><div class="secprog" id="secprog" data-s="${s.id}">${secProgHTML(secProg(s))}</div></div>${s.ex.map(exHTML).join('')}
    <div id="wbEnd"></div>
    ${nx?`<div class="row" style="justify-content:flex-end"><button class="btn alt" id="nextSec">Tiếp: ${esc(nx.title)} →</button></div>`:''}`;
   s.ex.forEach(bind);
@@ -3734,7 +3771,7 @@ List at most 8 errors, only real mistakes.`;
     catch(err){r=null}
     ev.target.disabled=false;
     if(!r){$(`#fb-${e.id}`).innerHTML='<div class="fb">Chưa gửi được (kiểm tra kết nối mạng) rồi thử lại.</div>';return}
-    const s=store.get(e.id)||{};s.fb=s.fb||{};s.fb[sel.value]=r;store.set(e.id,s);renderFb(e,r);
+    const s=store.get(e.id)||{};s.fb=s.fb||{};s.fb[sel.value]=r;store.set(e.id,s);renderFb(e,r);paintProg();
   };
 }
 /* nhận xét câu trả lời viết tự do (bài thảo luận, câu hỏi mở) */
@@ -3762,7 +3799,7 @@ List at most 6 errors, only real mistakes.`;
   catch(err){r=null}
   btn.disabled=false;
   if(!r){out.innerHTML='<div class="fb">Chưa gửi được (kiểm tra kết nối mạng) rồi thử lại.</div>';return}
-  r.text=text;const s=store.get(e.id)||{};s.note=ta.value;s.ofb=r;store.set(e.id,s);renderOpen(e,r);
+  r.text=text;const s=store.get(e.id)||{};s.note=ta.value;s.ofb=r;store.set(e.id,s);renderOpen(e,r);paintProg();
 }
 function fixOpen(r){
   if(Array.isArray(r))r=r.find(x=>x&&typeof x==='object'&&!Array.isArray(x))||{};
@@ -3833,6 +3870,7 @@ function renderAcct(){
   el.innerHTML=acct?`<button class="acct" id="acctB" title="Tài khoản">👤 ${esc(me.name)} · <b>${s.score}</b> điểm${lost?' · <span style="color:#f1a0a0">đăng nhập lại</span>':''}</button>`
     :`<button class="acct" id="acctB">🔑 Đăng nhập để làm bài</button>`;
   $('#acctB').onclick=()=>acct&&!lost?profile():welcome(true);
+  paintProg();
 }
 function modal(html){const m=$('#modal');m.querySelector('.mbox').innerHTML=html;m.hidden=false;return m}
 function closeModal(){$('#modal').hidden=true}
