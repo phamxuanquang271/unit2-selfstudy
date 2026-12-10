@@ -1105,6 +1105,8 @@ window.__AIK="N3A2MzltZmJZRW1EUGRCdWMyZlcwV2N5WUYzYnlkR1dnOWdVU3dMYUp2WDhEUUU5Tm
   const cdSet=(k,ms)=>{try{const c=cdGet(),now=Date.now();Object.keys(c).forEach(x=>{if(c[x]<now)delete c[x]});c[id(k)]=now+ms;localStorage.setItem('aik:cd',JSON.stringify(c))}catch(e){}};
   let next=KEYS.length?Math.floor(Math.random()*KEYS.length):0;
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  // bỏ Authorization trang tự gắn (có thể chứa cả danh sách khoá, sẽ làm Headers báo lỗi): AIF tự gắn từng khoá
+  const hdrs=init=>{const x=init&&init.headers;if(!x)return [];if(x instanceof Headers)return [...x.entries()];if(Array.isArray(x))return x;return Object.entries(x)};
   async function AIF(url,init){
     if(!KEYS.length)throw new Error('no key');
     let last=null;
@@ -1114,7 +1116,7 @@ window.__AIK="N3A2MzltZmJZRW1EUGRCdWMyZlcwV2N5WUYzYnlkR1dnOWdVU3dMYUp2WDhEUUU5Tm
       next=(next+1)%KEYS.length;
       const free=order.filter(k=>!(cd[id(k)]>now));
       for(const k of free){
-        const h=new Headers((init&&init.headers)||{});h.set('Authorization','Bearer '+k);
+        const h=new Headers();hdrs(init).forEach(([a,b])=>{if(a.toLowerCase()!=='authorization')h.set(a,b)});h.set('Authorization','Bearer '+k);
         const res=await fetch(url,{...init,headers:h});
         if(res.status===429){const ra=parseFloat(res.headers.get('retry-after'));cdSet(k,(isFinite(ra)&&ra>0?ra:20)*1000);last=res;continue}
         if(res.status===401||res.status===403){cdSet(k,3600e3);last=res;continue}
