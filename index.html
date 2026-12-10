@@ -3578,6 +3578,7 @@ window.__HWLESSON='u2';
 const U=window.UNIT,AUD=window.__AUD||{},IMG=window.__IMG||{},TR=window.__TR||{};
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>esc(s).replace(/&lt;(\/?)(u|b|i|em|strong)&gt;/g,'<$1$2>');  // giữ in nghiêng/đậm/gạch chân trong đề
 const norm=s=>String(s).toLowerCase().replace(/[’‘`]/g,"'").replace(/[^\p{L}\p{N}' ]+/gu,' ').replace(/\s+/g,' ').trim();
 const LET='ABCDEFGHIJ';
 const store={get(k){try{return JSON.parse(localStorage.getItem('u2:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('u2:'+k,JSON.stringify(v))}catch(e){}}};
@@ -3667,13 +3668,13 @@ function exHTML(e){
     btns=`<button class="btn" data-act="feedback">Gửi để nhận xét</button>`;
   }
   else{
-    if(T==='match')body=`<div class="legend">${e.opts.map(([k,v])=>`<div><b>${esc(k.length<3?k:'')}</b> ${esc(v)}</div>`).join('')}</div>`+e.items.map(it=>itemWrap(e,it,`<select id="i-${e.id}-${it.n}"><option value="">—</option>${e.opts.map(([k,v])=>`<option value="${esc(k)}">${esc(k.length<3?k+' · '+v:v)}</option>`).join('')}</select>`)).join('');
-    if(T==='mc')body=e.items.map(it=>itemWrap(e,it,'',`<div class="opts ${it.o.some(o=>o.length>28)?'col':''}">${it.o.map((o,j)=>`<label><input type="radio" name="r-${e.id}-${it.n}" value="${LET[j]}"> <b>${LET[j]}</b> ${esc(o)}</label>`).join('')}</div>`)).join('');
+    if(T==='match')body=`<div class="legend">${e.opts.map(([k,v])=>`<div><b>${esc(k.length<3?k:'')}</b> ${fmt(v)}</div>`).join('')}</div>`+e.items.map(it=>itemWrap(e,it,`<select id="i-${e.id}-${it.n}"><option value="">—</option>${e.opts.map(([k,v])=>`<option value="${esc(k)}">${esc(k.length<3?k+' · '+v:v)}</option>`).join('')}</select>`)).join('');
+    if(T==='mc')body=e.items.map(it=>itemWrap(e,it,'',`<div class="opts ${it.o.some(o=>o.length>28)?'col':''}">${it.o.map((o,j)=>`<label><input type="radio" name="r-${e.id}-${it.n}" value="${LET[j]}"> <b>${LET[j]}</b> ${fmt(o)}</label>`).join('')}</div>`)).join('');
     if(T==='gap')body=e.items.map(it=>{let k=0;const t=esc(it.t).replace(/&lt;(\/?)(u|b|i)&gt;/g,'<$1$2>').replace(/___/g,()=>`<input class="blank" type="text" autocomplete="off" spellcheck="false" id="i-${e.id}-${it.n}-${k++}">`);return itemWrap(e,it,null,null,t)}).join('');
     if(T==='rewrite')body=e.items.map(it=>itemWrap(e,it,null,`<textarea id="i-${e.id}-${it.n}" style="min-height:48px" placeholder="Viết lại câu rồi nhấn Enter…"></textarea><button class="mini" id="rb-${e.id}-${it.n}">Chấm câu này</button>`)).join('');
     if(T==='grid')body=`<table class="gridt"><tr>${e.cols.map(c=>`<th>${esc(c)}</th>`).join('')}<th></th></tr>${e.rows.map((r,i)=>`<tr id="gr-${e.id}-${i}">${e.cols.map((c,j)=>`<td><input type="checkbox" id="i-${e.id}-${i}-${j}" aria-label="${esc(c)} ${esc(r.t)}"></td>`).join('')}<td>${esc(r.t)} <button class="mini" id="gb-${e.id}-${i}">Chấm dòng</button></td></tr><tr class="whyr" id="gw-${e.id}-${i}" hidden><td colspan="${e.cols.length+1}"></td></tr>`).join('')}</table>`;
     if(T==='checks')body=(e.text?`<div class="passage">${e.text}</div>`:'')+`<p class="note">Chọn <b>Có</b> hoặc <b>Không</b> cho từng dòng; chọn xong là chấm ngay.</p>`+e.items.map((it,i)=>`<div class="chk" id="c-${e.id}-${i}"><div style="flex:1"><div class="cq"><span>${esc(it.t)}</span><span class="yn"><label><input type="radio" name="r-${e.id}-${i}" value="y"> Có</label><label><input type="radio" name="r-${e.id}-${i}" value="n"> Không</label></span></div><div class="rs"></div></div></div>`).join('');
-    if(T==='cloze')body=`<div class="passage">${e.text.split('\n').map(p=>`<p>${esc(p).replace(/\{(\d+)\}/g,(m,n)=>`<span class="gn">${n}</span> <span class="cz" id="cz-${e.id}-${n}">&nbsp;</span>`)}</p>`).join('')}</div>`+e.items.map(it=>itemWrap(e,it,'',`<div class="opts">${it.o.map((o,j)=>`<label><input type="radio" name="r-${e.id}-${it.n}" value="${LET[j]}"> <b>${LET[j]}</b> ${esc(o)}</label>`).join('')}</div>`,`Gap ${it.n}`)).join('');
+    if(T==='cloze')body=`<div class="passage">${e.text.split('\n').map(p=>`<p>${esc(p).replace(/\{(\d+)\}/g,(m,n)=>`<span class="gn">${n}</span> <span class="cz" id="cz-${e.id}-${n}">&nbsp;</span>`)}</p>`).join('')}</div>`+e.items.map(it=>itemWrap(e,it,'',`<div class="opts">${it.o.map((o,j)=>`<label><input type="radio" name="r-${e.id}-${it.n}" value="${LET[j]}"> <b>${LET[j]}</b> ${fmt(o)}</label>`).join('')}</div>`,`Gap ${it.n}`)).join('');
     const tip={match:'Chọn xong là chấm ngay.',mc:'Chọn xong là chấm ngay.',cloze:'Chọn xong là chấm ngay.',gap:'Gõ xong nhấn Enter (hoặc bấm ra ngoài) để chấm.',rewrite:'Viết xong nhấn Enter hoặc “Chấm câu này”.',grid:'Tick xong mỗi dòng, bấm “Chấm dòng”.',checks:''}[T]||'';
     btns=`${tip?`<span class="note">${tip}</span>`:''}<button class="btn alt" data-act="rest">Xem đáp án các câu còn lại</button><button class="btn alt" data-act="reset">Làm lại</button>${e.audio&&TR[e.audio]?`<button class="btn alt" data-act="trans" hidden>Xem lời thoại</button>`:''}`;
   }
@@ -3681,7 +3682,7 @@ function exHTML(e){
   return `<section class="ex" id="x-${e.id}">${head}${teacherNote(e.id)}<div class="body">${body}</div><div class="row">${btns}</div>${trans}</section>`;
 }
 function itemWrap(e,it,ctl,below,txt){
-  const t=txt!=null?txt:esc(it.t);
+  const t=txt!=null?txt:fmt(it.t);
   return `<div class="item" id="it-${e.id}-${it.n}"><div class="q"><span class="n">${esc(it.n)}</span><div class="qt">${t}${ctl?` ${ctl}`:''}</div></div>${below||''}<div class="rs"></div></div>`;
 }
 
@@ -3735,7 +3736,7 @@ function showItem(e,k,u,ok){
     $$(`input[name="r-${id}-${k}"]`).forEach(r=>r.disabled=true);
     $(`#c-${id}-${k} .rs`).innerHTML=`<div class="res ${ok?'good':'bad'}">${tag(ok?'Đúng':'Chưa đúng')}${it.a?'Đáp án: Có.':'Đáp án: Không.'} ${it.why}</div>`;return}
   const soft=e.type==='rewrite'&&!ok&&String(u||'').trim();
-  $(`#it-${id}-${k} .rs`).innerHTML=`<div class="res ${ok?'good':'bad'}">${tag(ok?'Đúng':soft?'Chưa khớp đáp án mẫu':'Chưa đúng')}${ok&&e.type!=='rewrite'?'':`Đáp án: <b>${esc(ok&&e.type==='rewrite'?String(u).trim():ansText(e,it))}</b>. `}${whyOf(it,u,ok)}${soft?' <i>Nếu câu của bạn cùng ý và đúng ngữ pháp, có thể vẫn chấp nhận được.</i>':''}</div>`;
+  $(`#it-${id}-${k} .rs`).innerHTML=`<div class="res ${ok?'good':'bad'}">${tag(ok?'Đúng':soft?'Chưa khớp đáp án mẫu':'Chưa đúng')}${ok&&e.type!=='rewrite'?'':`Đáp án: <b>${fmt(ok&&e.type==='rewrite'?String(u).trim():ansText(e,it))}</b>. `}${whyOf(it,u,ok)}${soft?' <i>Nếu câu của bạn cùng ý và đúng ngữ pháp, có thể vẫn chấp nhận được.</i>':''}</div>`;
   if(e.type==='match'||e.type==='rewrite'){const el=$(`#i-${id}-${k}`);el.classList.add(ok?'good':'bad');el.disabled=true;const b=$(`#rb-${id}-${k}`);if(b)b.hidden=true}
   if(e.type==='gap')it.a.forEach((a,j)=>{const el=$(`#i-${id}-${k}-${j}`);el.classList.add(okText(el.value,a)?'good':'bad');el.disabled=true});
   if(e.type==='mc'||e.type==='cloze')$$(`input[name="r-${id}-${k}"]`).forEach(r=>r.disabled=true);
