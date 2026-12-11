@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><script id="vchk">(function(){var V='20261211135716';window.__BUILD=V;
+<head><script id="vchk">(function(){var V='20261211152159';window.__BUILD=V;
 if(location.protocol==='file:')return;
 var K='vchk:'+location.pathname,top=window.top===window,last=Date.now(),shown=false;
 function get(){var u=new URL('version.json',location.href);u.searchParams.set('t',Date.now());
@@ -1928,7 +1928,7 @@ const P={sub:false,showPsg:WIDE(),marks:null};  // máy tính: bài đọc luôn
 const evList=n=>{const e=ANS[n]&&ANS[n].ev;return e?[].concat(e):[]};
 
 function passageHTML(hl){
-  return CH.map((c,ci)=>c.gap&&!(P.marks&&c.gap in P.marks)?`<p class="gapbx"><b>${c.gap}</b></p>`:`${c.newPara===false?'':'<p>'}${c.gap?`<b class="pl">${c.gl}</b> `:''}${c.L?`<b class="pl">${c.L}</b> `:''}${c.s.map((s,si)=>{const h=esc(s),on=hl&&hl.some(e=>s.includes(e));return `<span class="ps" id="ps-${ci}-${si}">${on?`<mark>${h}</mark>`:h}</span>`}).join(' ')}`).join('');
+  return CH.map((c,ci)=>c.gap&&!(P.marks&&c.gap in P.marks)?`<p class="gapbx"><b>${c.gap}</b></p>`:`${c.newPara===false?' ':'<p>'}${c.gap?`<b class="pl">${c.gl}</b> `:''}${c.L?`<b class="pl">${c.L}</b> `:''}${c.s.map((s,si)=>{const h=esc(s),on=hl&&hl.some(e=>s.includes(e));return `<span class="ps" id="ps-${ci}-${si}">${on?`<mark>${h}</mark>`:h}</span>`}).join(' ')}`).join('');
 }
 // nghĩa của các chữ cái trong bài nối từ: '<b>a</b> small pieces · <b>b</b> lasting …' (chỉ khi đủ mọi chữ cái)
 function meanings(g){const L=g.letters||'',M={};String(g.inst||'').replace(/<b>([a-zA-Z])<\/b>\s*([^·<]+)/g,(_,k,t)=>{M[k]=t.trim()});return L&&[...L].every(k=>M[k])?M:null}
@@ -2153,7 +2153,7 @@ document.addEventListener('pointerdown',()=>auInit());
     if(el.tagName==='INPUT'){var ty=(el.type||'text').toLowerCase();return ty!=='search'&&/^(text|email|url|tel|number|)$/.test(ty)}
     return true;
   }
-  function block(e){if(isField(e.target)){e.preventDefault();e.stopPropagation();warn()}}
+  function block(e){if(isField(e.target)){e.preventDefault();e.stopPropagation();warn();try{document.dispatchEvent(new CustomEvent('hw-paste',{detail:{id:(e.target.closest('input,textarea,[contenteditable]')||{}).id||''}}))}catch(x){}}}
   document.addEventListener('paste',block,true);
   document.addEventListener('drop',block,true);
   /* điện thoại: dán từ bàn phím / menu không phát sự kiện paste ở một số trình duyệt */
@@ -2283,6 +2283,156 @@ document.addEventListener('pointerdown',()=>auInit());
     try{play(k,e.repeat)}catch(_){}
   },true);
   addEventListener('storage',function(e){if(e.key===KEY){on=e.newValue!=='0';label()}});
+})();
+
+/* Nhật ký làm bài + nhắc nhẹ khi học sinh làm vội (chèn cạnh nocopy.js trên mọi trang học sinh).
+   - Nhắc ngay trên trang (thanh nhắc lần đầu, hộp nhắc khi lặp lại), không phạt, không chặn bài.
+   - Ghi nhật ký vào localStorage 'hww:q' (sự kiện) + 'hww:s' (các lần mở bài); kit/hwtime.js gửi lên
+     hw_progress/<uid>.data → wlog trong lần lưu giờ học (không tốn thêm lượt ghi). Chỉ ghi khi có tài khoản hw:me.
+   Chỉ 3 loại (yêu cầu 11/12): fast (trả lời quá nhanh) · away (rời trang khi đang làm) · flash (bấm Đã thuộc quá nhanh).
+   Ngoài ra chỉ ghi (không nhắc): paste (cố dán chữ, nocopy.js đã chặn) và các lần mở bài. */
+(function () {
+  try {
+    if (window.__VIEW || /[?&]view=1/.test(location.search) || window.__hww) return;
+    var LS = window.localStorage, now = function () { return Date.now(); };
+    var DEMO = /[?&]hwwdemo=1/.test(location.search);   // xem thử: không giới hạn số lần nhắc
+    var me = function () { try { var h = JSON.parse(LS.getItem('hw:me') || 'null'); return h && h.uid ? h.uid : null; } catch (e) { return null; } };
+    var lesson = function () {
+      var w = window, l = null;
+      try { while (w && !l) { l = w.__HWLESSON || (w.__CR && w.__CR.pfx) || null; if (w === w.parent) break; w = w.parent; } } catch (e) {}
+      return l || '';
+    };
+    var page = (document.title || location.pathname.split('/').pop() || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    var jget = function (k, d) { try { return JSON.parse(LS.getItem(k)) || d; } catch (e) { return d; } };
+    var jset = function (k, v) { try { LS.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+    /* ---------- nhật ký ---------- */
+    var SID = now().toString(36) + Math.random().toString(36).slice(2, 5);
+    var ses = { k: 'ses', id: SID, l: lesson(), p: page, s: now(), e: now(), a: 0, q: 0, aw: 0, aws: 0 };
+    var logged = false;
+    function saveSes() {
+      if (!me() || (!ses.q && ses.a < 20 && !ses.aw)) return;          // mở rồi tắt ngay: không ghi
+      if (!ses.l) ses.l = lesson();
+      var all = jget('hww:s', {}); all[SID] = ses; jset('hww:s', all); logged = true;
+    }
+    function log(k, extra) {
+      if (!me()) return;
+      var q = jget('hww:q', []); var ev = { k: k, at: now(), l: ses.l || lesson(), p: page };
+      for (var x in (extra || {})) ev[x] = extra[x];
+      q.push(ev); if (q.length > 300) q = q.slice(-300); jset('hww:q', q);
+    }
+    var lastAct = now();
+    ['pointerdown', 'keydown', 'scroll', 'touchstart', 'input', 'wheel'].forEach(function (e) { addEventListener(e, function () { lastAct = now(); }, { passive: true, capture: true }); });
+    setInterval(function () { if (document.visibilityState === 'visible' && now() - lastAct < 90000) { ses.a += 5; ses.e = now(); } }, 5000);
+    setInterval(saveSes, 20000);
+    addEventListener('pagehide', saveSes);
+
+    /* ---------- giao diện nhắc ---------- */
+    var css = '#hwwT{position:fixed;left:50%;bottom:18px;transform:translate(-50%,150%);z-index:2147483646;width:min(460px,calc(100vw - 24px));background:#fff;color:#22201b;border-radius:14px;' +
+      'box-shadow:0 12px 34px -8px rgba(20,40,36,.4);border-left:5px solid #f5b335;padding:12px 14px;display:flex;gap:12px;align-items:flex-start;font:14px/1.5 "Be Vietnam Pro",system-ui,sans-serif;transition:transform .35s cubic-bezier(.2,.9,.3,1.2)}' +
+      '#hwwT.on{transform:translate(-50%,0)}#hwwT .i{font-size:24px;line-height:1}#hwwT b{display:block;font-size:15px}#hwwT p{margin:2px 0 0;color:#4a463e;font-size:13.5px}' +
+      '#hwwT .x{margin-left:auto;border:0;background:none;color:#8a8377;font-size:16px;cursor:pointer;padding:0 2px}' +
+      '.hwwB{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:inherit}.hwwB button{font:inherit;font-weight:600;font-size:13.5px;border-radius:10px;border:1.5px solid #1f3b36;background:#1f3b36;color:#fff;padding:7px 13px;cursor:pointer}' +
+      '.hwwB button.alt{background:#fff;color:#1f3b36}.hwwB button:disabled{opacity:.45;cursor:not-allowed}' +
+      '#hwwD{position:fixed;inset:0;z-index:2147483646;background:rgba(20,40,36,.45);display:flex;align-items:center;justify-content:center;padding:20px;font:14px/1.5 "Be Vietnam Pro",system-ui,sans-serif}' +
+      '#hwwD .bx{background:#fff;color:#22201b;border-radius:18px;padding:20px 20px 16px;max-width:360px;text-align:center;box-shadow:0 20px 50px -10px rgba(0,0,0,.4);justify-content:center}' +
+      '#hwwD .i{font-size:40px}#hwwD h4{font-size:19px;margin:4px 0 6px}#hwwD p{margin:0 0 14px;color:#4a463e}';
+    var st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st);
+    var MSG = {
+      fast: ['🐢', 'Chậm lại một chút nhé', 'Em vừa trả lời 3 câu, mỗi câu chưa tới 3 giây. Đọc kỹ câu hỏi rồi hãy chọn, đúng quan trọng hơn nhanh.',
+        'Em đang trả lời rất nhanh. Thầy/cô xem điểm lần làm đầu tiên, nên mỗi câu em đọc kỹ rồi hãy chọn nhé.', 'Em sẽ làm chậm lại'],
+      away: ['👀', 'Em vừa rời trang', 'Cố tự làm trước nhé. Sai cũng không sao, thầy/cô cần biết em hiểu đến đâu để giúp em.',
+        'Em đã rời trang nhiều lần khi đang làm câu. Tự làm trước nhé, sai cũng không sao, thầy/cô cần biết em hiểu đến đâu.', 'Em sẽ tự làm'],
+      flash: ['🃏', 'Em lật thẻ nhanh quá', 'Thử nói to nghĩa của từ trước khi lật, rồi mới bấm Đã thuộc nhé.',
+        'Em đang bấm Đã thuộc rất nhanh. Những từ em chưa chắc, cứ bấm Chưa thuộc để gặp lại, không sao cả.', 'Em hiểu rồi']
+    };
+    var ON = { fast: 1, away: 1, flash: 1 };
+    var shown = {}, lastNudge = 0, tT = 0;
+    function close() { var t = document.getElementById('hwwT'); if (t) t.classList.remove('on'); var d = document.getElementById('hwwD'); if (d) d.remove(); }
+    /* nudge(loại, {text, btns:[[nhãn, hàm]], force}) → true nếu đã hiện */
+    function nudge(k, o) {
+      if (!ON[k]) return false;
+      o = o || {}; var m = MSG[k] || [o.ic || '💡', o.t || '', ''], n = shown[k] | 0;
+      if (!o.force && !DEMO && (n >= 2 || now() - lastNudge < 180000)) return false;
+      shown[k] = n + 1; lastNudge = now(); close();
+      var text = o.text || (n && m[3] ? m[3] : m[2]), lvl2 = n >= 1 && !!m[3];
+      var btns = o.btns || (lvl2 ? [[m[4] || 'Em hiểu rồi']] : null);
+      var bh = btns ? '<div class="hwwB">' + btns.map(function (b, i) { return '<button class="' + (i ? 'alt' : '') + '" data-b="' + i + '">' + b[0] + '</button>'; }).join('') + '</div>' : '';
+      var host = document.body || document.documentElement, el;
+      if (lvl2) {
+        el = document.createElement('div'); el.id = 'hwwD'; el.setAttribute('role', 'alertdialog');
+        el.innerHTML = '<div class="bx"><div class="i">' + m[0] + '</div><h4>' + m[1] + '</h4><p>' + text + '</p>' + bh + '</div>';
+        host.appendChild(el);
+        if (m[5]) { var b0 = el.querySelector('[data-b="0"]'), lb = b0.textContent, c = m[5]; b0.disabled = true; b0.textContent = lb + ' (' + c + ')';
+          var iv = setInterval(function () { c--; if (c <= 0) { clearInterval(iv); b0.disabled = false; b0.textContent = lb; } else b0.textContent = lb + ' (' + c + ')'; }, 1000); }
+      } else {
+        el = document.getElementById('hwwT'); if (!el) { el = document.createElement('div'); el.id = 'hwwT'; el.setAttribute('role', 'status'); host.appendChild(el); }
+        el.className = '';
+        el.innerHTML = '<span class="i">' + m[0] + '</span><div><b>' + m[1] + '</b><p>' + text + '</p>' + bh + '</div><button class="x" data-x title="Đóng">✕</button>';
+        void el.offsetWidth; el.classList.add('on'); clearTimeout(tT); if (!btns) tT = setTimeout(close, 8000);
+      }
+      el.onclick = function (e) {
+        if (e.target.closest('[data-x]')) { close(); return; }
+        var b = e.target.closest('[data-b]'); if (!b || b.disabled) return;
+        close(); var f = btns && btns[+b.dataset.b] && btns[+b.dataset.b][1]; if (f) f();
+      };
+      log('n', { t: k, lv: lvl2 ? 2 : 1 });
+      return true;
+    }
+
+    /* ---------- câu trả lời: nhanh quá ---------- */
+    var QKEY = /^(q\d|qm\d|r-|i-)/;
+    function keyOf(el) {
+      if (!el || !el.matches || !el.matches('input,select')) return null;
+      var ty = (el.type || '').toLowerCase(); if (ty === 'search' || ty === 'password') return null;
+      var k = ty === 'radio' ? el.name : (ty === 'checkbox' ? (el.name || el.id) : el.id);
+      if (!k || !QKEY.test(k)) return null;
+      if (ty === 'checkbox' && !el.name) k = k.replace(/-\d+$/, '');    // ô tick theo hàng: cả hàng là một câu
+      return { k: k, text: ty === 'text', tick: ty === 'checkbox' };
+    }
+    var lastAns = 0, lastKey = '', fastRun = 0, changes = {};
+    var focusAt = {};
+    document.addEventListener('focusin', function (e) { var q = keyOf(e.target); if (q && q.text && !focusAt[q.k]) focusAt[q.k] = now(); }, true);
+    document.addEventListener('change', function (e) {
+      var q = keyOf(e.target); if (!q) return;
+      var t = now(); changes[q.k] = (changes[q.k] | 0) + 1;
+      if (changes[q.k] === 1) { ses.q++; }
+      // nhanh quá: so với câu trước (khác câu), ô gõ chữ tính từ lúc bắt đầu gõ
+      if (changes[q.k] === 1 && !q.tick) {
+        var gap = q.text ? (t - (focusAt[q.k] || t)) / 1000 : (t - (lastAns || t - 99999)) / 1000;
+        var lim = q.text ? 5 : 3;
+        if (lastKey && lastKey !== q.k && gap < lim) fastRun++; else fastRun = 0;
+        if (fastRun >= 3) { log('fast', { n: fastRun }); fastRun = 0; nudge('fast'); }
+      }
+      lastAns = t; lastKey = q.k; saveSes();
+    }, true);
+
+    /* ---------- rời trang khi đang làm câu ---------- */
+    var hidAt = 0, awayN = 0;
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') { hidAt = now(); saveSes(); return; }
+      if (!hidAt) return; var s = (now() - hidAt) / 1000, working = hidAt - lastAns < 180000 && lastAns > 0; hidAt = 0;
+      if (s < 20 || !working) return;
+      awayN++; ses.aw++; ses.aws += Math.round(s); log('away', { s: Math.round(s), q: lastKey }); saveSes();
+      if (awayN >= 2) nudge('away');
+    });
+
+    /* ---------- cố dán chữ (nocopy.js đã chặn, ở đây chỉ ghi lại) ---------- */
+    document.addEventListener('hw-paste', function (e) { log('paste', { q: (e.detail && e.detail.id) || '' }); });
+
+    /* ---------- flashcard: bấm Đã thuộc quá nhanh ---------- */
+    var fcLast = 0, fcRun = 0;
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('button'); if (!b) return;
+      var tx = (b.textContent || '').trim();
+      if (!/^(Đã thuộc|Chưa thuộc)/.test(tx)) return;
+      var t = now(), yes = /^Đã thuộc/.test(tx), gap = fcLast ? (t - fcLast) / 1000 : 99; fcLast = t;
+      if (yes && gap < 2.5) fcRun++; else fcRun = 0;
+      if (fcRun >= 5) { log('flash', { n: fcRun }); fcRun = 0; nudge('flash'); }
+    }, true);
+
+    window.__hww = { nudge: nudge, log: log };
+  } catch (e) { /* không làm hỏng trang bài nếu lỗi */ }
 })();
 </script><script>/* Trang bài nằm trong khung (iframe) của trang khác: báo "có thao tác" lên trang cha để đếm giờ học (kit/hwtime.js). */
 (function () {
