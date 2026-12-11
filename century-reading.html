@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><script id="vchk">(function(){var V='20261211152159';window.__BUILD=V;
+<head><script id="vchk">(function(){var V='20261211165048';window.__BUILD=V;
 if(location.protocol==='file:')return;
 var K='vchk:'+location.pathname,top=window.top===window,last=Date.now(),shown=false;
 function get(){var u=new URL('version.json',location.href);u.searchParams.set('t',Date.now());
@@ -2424,6 +2424,188 @@ document.addEventListener('pointerdown',()=>auInit());
     }, true);
 
     window.__hww = { nudge: nudge, log: log };
+  } catch (e) { /* không làm hỏng trang bài nếu lỗi */ }
+})();
+
+/* Tô màu (highlight) trong phần Practice của bài đọc — giống thi IELTS trên máy.
+   - Tô được: bài đọc (#psg) và phần câu hỏi (#pq: đề bài, câu hỏi, ghi chú, tiêu đề). Không tô chữ của các lựa chọn A/B/C
+     (bấm vào đó là chọn đáp án, tránh chọn nhầm).
+   - Bôi đen → thanh "Tô:" với 3 màu hiện PHÍA DƯỚI chỗ bôi (nút "＋ Sổ từ" của kit/wordbook.js vẫn ở phía trên, màu khác).
+     Chạm vào chỗ đã tô → đổi màu / "Bỏ tô" / "Bỏ tô cả bài" (phải bấm 2 lần: lần đầu nút đổi thành "Bấm lần nữa để bỏ hết").
+   - Chỉ tô nền, không gạch chân.
+   - Không dùng màu vàng (màu vàng là "bằng chứng đáp án" sau khi nộp bài).
+   - Lưu trên máy: localStorage 'hl:<trang>:<tên bài>' = [{id, s, e, c, k}] (id: 'ps-<chương>-<câu>' trong bài đọc, 'pq:<số>' ở phần câu hỏi).
+   Chèn vào trang bài đọc qua kit/build.py (cạnh nocopy.js). */
+(function () {
+  try {
+    if (window.__hlOn) return; window.__hlOn = 1;
+    var VIEW = !!window.__VIEW || /[?&]view=1/.test(location.search);
+    var KEY = 'hl:' + location.pathname + ':' + ((window.READING && window.READING.title) || document.title);
+    var load = function () { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
+    var save = function (a) { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) {} };
+    var HL = load();
+    var COL = [['b', 'Xanh dương', '#bfe3ff', '#7cc0f0'], ['g', 'Xanh lá', '#c6efc0', '#7fcf72'], ['p', 'Hồng', '#ffd1e3', '#f08bb2']];
+
+    var st = document.createElement('style');
+    st.textContent = COL.map(function (x) { return '.uhl.c-' + x[0] + '{background:' + x[2] + '}'; }).join('') +
+      '.uhl{border-radius:2px;cursor:pointer}' +
+      '#hlBar{position:fixed;z-index:2147483600;display:flex;gap:5px;align-items:center;background:#fff;border:1.5px solid #9fb7c9;border-radius:12px;padding:5px 6px;' +
+      'box-shadow:0 8px 22px rgba(0,0,0,.22);font:600 14px/1 system-ui,-apple-system,sans-serif;color:#33414a}' +
+      '#hlBar[hidden]{display:none}#hlBar .lb{padding:0 4px 0 6px}' +
+      '#hlBar button{font:inherit;border:0;border-radius:8px;padding:8px 11px;cursor:pointer;background:#f1f4f6;color:#33414a;white-space:nowrap}' +
+      '#hlBar button.sw{width:30px;height:30px;padding:0;border:2px solid transparent}#hlBar button.sw.on{border-color:#33414a}' +
+      '#hlBar button.rm{background:#fff;color:#8a3b2f}#hlBar button.rm:hover{background:#fcebe8}#hlBar button.rm.sure,#hlBar button.rm.sure:hover{background:#d2412f;color:#fff;box-shadow:0 0 0 2px #fff,0 0 0 4px #d2412f}#hlBar .sep{width:1px;align-self:stretch;background:#dde4e9;margin:2px 2px}';
+    (document.head || document.documentElement).appendChild(st);
+    var swatches = function (cur) { return COL.map(function (x) { return '<button class="sw' + (x[0] === cur ? ' on' : '') + '" data-c="' + x[0] + '" type="button" title="' + x[1] + '" style="background:' + x[2] + '"></button>'; }).join(''); };
+
+    /* các khối chữ tô được */
+    var QSEL = 'h2,h3,h4,p.inst,.tf > p,.notes li,.gopts p,.defs b,.defs span';
+    function blocks() {
+      var out = [], psg = document.getElementById('psg'), pq = document.getElementById('pq');
+      if (psg) Array.prototype.forEach.call(psg.querySelectorAll('span.ps[id]'), function (el) { out.push([el.id, el]); });
+      if (pq) Array.prototype.forEach.call(pq.querySelectorAll(QSEL), function (el, i) { if (!el.closest('label,button')) out.push(['pq:' + i, el]); });
+      return out;
+    }
+    function textNodes(el) { // chữ trong khối, bỏ qua ô nhập / nút / lựa chọn / số câu
+      var out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: function (n) { return n.parentElement.closest('label,button,.qn') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; } }), t;
+      while ((t = w.nextNode())) out.push(t); return out;
+    }
+    function offIn(el, node, off) {
+      var ts = textNodes(el), n = 0, i;
+      if (node.nodeType !== 3) { // vị trí theo nút con: đếm chữ đứng trước
+        var r = document.createRange(); try { r.setStart(node, off); } catch (e) { return 0; }
+        for (i = 0; i < ts.length; i++) { if (r.comparePoint(ts[i], 0) >= 0) return n; n += ts[i].nodeValue.length; } return n;
+      }
+      for (i = 0; i < ts.length; i++) { if (ts[i] === node) return n + off; n += ts[i].nodeValue.length; }
+      return n;
+    }
+    var textOf = function (el) { return textNodes(el).map(function (t) { return t.nodeValue; }).join(''); };
+
+    function addRanges(range, c) {
+      var k = Date.now().toString(36), add = [];
+      blocks().forEach(function (b) {
+        var el = b[1]; if (!range.intersectsNode(el)) return;
+        var tx = textOf(el), len = tx.length;
+        var s = el.contains(range.startContainer) ? offIn(el, range.startContainer, range.startOffset) : 0;
+        var e = el.contains(range.endContainer) ? offIn(el, range.endContainer, range.endOffset) : len;
+        while (s < e && /\s/.test(tx[s])) s++; while (e > s && /\s/.test(tx[e - 1])) e--;
+        while (s > 0 && /[\w'’-]/.test(tx[s - 1]) && /[\w'’-]/.test(tx[s])) s--;          // nới ra trọn từ
+        while (e < len && /[\w'’-]/.test(tx[e]) && /[\w'’-]/.test(tx[e - 1])) e++;
+        if (e - s >= 1) add.push({ id: b[0], s: s, e: e, c: c, k: k });
+      });
+      add.forEach(function (n) { HL = cutOut(HL, n); HL.push(n); });   // màu mới đè lên màu cũ
+      HL = merge(HL); save(HL); paint();
+    }
+    function cutOut(a, n) { // bỏ phần trùng với n khỏi các chỗ tô cũ cùng khối
+      var out = [];
+      a.forEach(function (h) {
+        if (h.id !== n.id || h.e <= n.s || h.s >= n.e) { out.push(h); return; }
+        if (h.s < n.s) out.push({ id: h.id, s: h.s, e: n.s, c: h.c, k: h.k });
+        if (h.e > n.e) out.push({ id: h.id, s: n.e, e: h.e, c: h.c, k: h.k });
+      });
+      return out;
+    }
+    function merge(a) { // gộp chỗ cùng màu nằm sát / chồng nhau
+      var by = {}, out = [];
+      a.forEach(function (h) { (by[h.id] = by[h.id] || []).push(h); });
+      Object.keys(by).forEach(function (id) {
+        var cur = null;
+        by[id].sort(function (x, y) { return x.s - y.s; }).forEach(function (h) {
+          if (cur && h.c === cur.c && h.s <= cur.e) cur.e = Math.max(cur.e, h.e);
+          else { cur = { id: id, s: h.s, e: h.e, c: h.c || 'b', k: h.k }; out.push(cur); }
+        });
+      });
+      return out;
+    }
+
+    /* vẽ lại: gỡ hết rồi tô theo danh sách */
+    var busy = false;
+    function unwrap(root) {
+      Array.prototype.forEach.call(root.querySelectorAll('span.uhl'), function (u) {
+        var p = u.parentNode; while (u.firstChild) p.insertBefore(u.firstChild, u); p.removeChild(u); p.normalize();
+      });
+    }
+    function wrap(el, s, e, c, k) {
+      var n = 0, parts = [];
+      textNodes(el).forEach(function (t) { var a = n, b = n + t.nodeValue.length; if (b > s && a < e) parts.push([t, Math.max(s, a) - a, Math.min(e, b) - a]); n = b; });
+      parts.forEach(function (p) {
+        var node = p[0]; if (p[2] < node.nodeValue.length) node.splitText(p[2]); if (p[1] > 0) node = node.splitText(p[1]);
+        var u = document.createElement('span'); u.className = 'uhl c-' + (c || 'b'); u.dataset.k = k; node.parentNode.insertBefore(u, node); u.appendChild(node);
+      });
+    }
+    function paint() {
+      busy = true;
+      try {
+        ['psg', 'pq'].forEach(function (id) { var r = document.getElementById(id); if (r) unwrap(r); });
+        var B = {}; blocks().forEach(function (b) { B[b[0]] = b[1]; });
+        HL.forEach(function (h) { if (B[h.id]) wrap(B[h.id], h.s, h.e, h.c, h.k); });
+      } finally { setTimeout(function () { busy = false; }, 0); }
+    }
+    // bài đọc / câu hỏi được vẽ lại mỗi lần chấm, làm lại, đổi chế độ → tô lại
+    var obs = new MutationObserver(function (ms) { if (busy) return; if (ms.some(function (m) { return m.type === 'childList'; })) paint(); });
+    ['psgCol', 'pq'].forEach(function (id) { var el = document.getElementById(id); if (el) obs.observe(el, { childList: true, subtree: true }); });
+    paint();
+
+    if (VIEW) return;   // thầy/cô xem giao diện học sinh: chỉ xem chỗ tô, không sửa
+
+    var bar = null, pend = null, pick = null, lastC = 'b';
+    try { lastC = localStorage.getItem('hl:last') || 'b'; } catch (e) {}
+    function getBar() {
+      if (bar) return bar;
+      bar = document.createElement('div'); bar.id = 'hlBar'; bar.hidden = true; document.body.appendChild(bar);
+      bar.addEventListener('pointerdown', function (e) { e.preventDefault(); });   // giữ nguyên vùng đang bôi đen
+      bar.addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.c) { lastC = b.dataset.c; try { localStorage.setItem('hl:last', lastC); } catch (x) {} }
+        if (b.dataset.c && pend) { addRanges(pend, b.dataset.c); try { getSelection().removeAllRanges(); } catch (x) {} }
+        else if (b.dataset.c && pick) { HL.forEach(function (h) { if (h.k === pick) h.c = b.dataset.c; }); HL = merge(HL); save(HL); paint(); }
+        else if (b.dataset.a === 'rm' && pick) { HL = HL.filter(function (h) { return h.k !== pick; }); save(HL); paint(); }
+        else if (b.dataset.a === 'all') {
+          if (!b.classList.contains('sure')) {   // lần 1: chỉ đổi nút, chưa xoá
+            b.classList.add('sure'); b.textContent = 'Bấm lần nữa để bỏ hết';
+            clearTimeout(b._t); b._t = setTimeout(function () { b.classList.remove('sure'); b.textContent = 'Bỏ tô cả bài'; }, 4000);
+            return;
+          }
+          HL = []; save(HL); paint();
+        }
+        hide();
+      });
+      return bar;
+    }
+    function hide() { if (bar) bar.hidden = true; pend = null; pick = null; }
+    function place(r) {
+      var b = getBar(); b.hidden = false;
+      var w = b.offsetWidth || 160, top = r.bottom + 10;
+      if (top + 50 > innerHeight) top = Math.max(8, r.top - 56);
+      b.style.top = top + 'px';
+      b.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+    }
+
+    /* bôi đen → chọn màu (dưới chỗ bôi) */
+    function onSel() {
+      var s = getSelection(); if (!s || s.isCollapsed || !s.rangeCount) { if (!pick) hide(); return; }
+      var r = s.getRangeAt(0);
+      if (!s.toString().trim() || !blocks().some(function (b) { return r.intersectsNode(b[1]); })) { hide(); return; }
+      var a = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer;
+      if (a && a.closest && a.closest('input,textarea,label')) { hide(); return; }
+      pend = r.cloneRange(); pick = null;
+      getBar().innerHTML = '<span class="lb">🖍 Tô:</span>' + swatches(lastC);
+      var rc = r.getBoundingClientRect(); if (!rc.width && !rc.height) { hide(); return; }
+      place(rc);
+    }
+    var tmr; document.addEventListener('selectionchange', function () { clearTimeout(tmr); tmr = setTimeout(onSel, 250); });
+    /* chạm vào chỗ đã tô → đổi màu / bỏ tô */
+    document.addEventListener('click', function (e) {
+      var u = e.target.closest && e.target.closest('span.uhl');
+      if (!u) { if (bar && !bar.hidden && !bar.contains(e.target) && pick) hide(); return; }
+      var s = getSelection(); if (s && !s.isCollapsed) return;
+      pick = u.dataset.k; pend = null;
+      var cur = (HL.find(function (h) { return h.k === pick; }) || {}).c;
+      getBar().innerHTML = swatches(cur) + '<span class="sep"></span><button data-a="rm" class="rm" type="button">✕ Bỏ tô</button><button data-a="all" class="rm" type="button">Bỏ tô cả bài</button>';
+      place(u.getBoundingClientRect());
+    });
+    var onScroll = function () { if (bar && !bar.hidden) hide(); };
+    addEventListener('scroll', onScroll, { passive: true }); document.addEventListener('scroll', onScroll, { passive: true, capture: true });
   } catch (e) { /* không làm hỏng trang bài nếu lỗi */ }
 })();
 </script><script>/* Trang bài nằm trong khung (iframe) của trang khác: báo "có thao tác" lên trang cha để đếm giờ học (kit/hwtime.js). */
