@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><script id="vchk">(function(){var V='20261212004755';window.__BUILD=V;
+<head><script id="vchk">(function(){var V='20261212170901';window.__BUILD=V;
 if(location.protocol==='file:')return;
 var K='vchk:'+location.pathname,top=window.top===window,last=Date.now(),shown=false;
 function get(){var u=new URL('version.json',location.href);u.searchParams.set('t',Date.now());
@@ -1164,7 +1164,7 @@ window.__SAY={"a hiker's paradise": "data:audio/mpeg;base64,//NkxAAAAANIAAAAAExB
    DỮ LIỆU BÀI ĐỌC: Lonely Enough for You? (Unit 2 – Escape Artists, Reading pp. 36-37)
    7 câu điền đoạn (gapped) + 8 câu từ vựng. Hình là các cảnh của lonely-game.html (game:<cảnh>).
    ====================================================================== */
-window.READING={
+window.READING={tabs:["cover","practice"],
 instant:true,
 wordbook:"u2:wb",
 title:"Lonely Enough for You?",
@@ -1602,8 +1602,10 @@ function markWords(text){
 }
 
 /* ============ ROUTER ============ */
-const VIEWS=['cover','read','vocab','colloc','practice'];
-function go(v){ if(!VIEWS.includes(v))v='cover'; VIEWS.forEach(x=>$('#v-'+x).classList.toggle('on',x===v));
+const VIEWS=['cover','read','vocab','colloc','practice'].filter(x=>!D.tabs||D.tabs.includes(x));  // READING.tabs: chỉ hiện các thẻ này (vd ['cover','practice'])
+if(D.tabs){$$('.tab').forEach(t=>{if(!VIEWS.includes(t.dataset.view))t.hidden=true});
+  $$('#v-cover [data-go]').forEach(b=>{if(!VIEWS.includes(b.dataset.go)){if(b.dataset.go==='read'&&VIEWS.includes('practice')){b.dataset.go='practice';b.textContent='Làm bài Practice'}else b.hidden=true}})}
+function go(v){ if(!VIEWS.includes(v))v=(v==='read'&&VIEWS.includes('practice'))?'practice':'cover'; VIEWS.forEach(x=>$('#v-'+x).classList.toggle('on',x===v));
   $$('.tab').forEach(t=>t.setAttribute('aria-current',t.dataset.view===v));
   {const t=$$('.tab').find(t=>t.dataset.view===v);if(t&&t.parentElement.scrollWidth>t.parentElement.clientWidth)t.parentElement.scrollTo({left:t.offsetLeft-40,behavior:'smooth'})}  // điện thoại: tab đang mở luôn nhìn thấy
   if(v!=='practice')document.body.classList.remove('psgOpen');
@@ -1649,7 +1651,7 @@ $('#coverTitle').textContent=D.title;
 $('#coverDesc').textContent=(D.cover&&D.cover.desc)||'';
 $('#tocHead').textContent=`MỤC LỤC · ${CH.length} CHƯƠNG`;
 $('#tocList').innerHTML=CH.map((c,i)=>`<li data-toc="${i}"><b>${i+1}</b>${esc(c.t)}<span>${c.s.length} câu</span></li>`).join('');
-$('#coverNote').textContent=(D.cover&&D.cover.note)||`Đọc xong, mở Practice để làm ${totalQ()} câu hỏi. Mỗi chương chạy từng câu; chạm vào từ gạch chân để xem nghĩa.`;
+$('#coverNote').textContent=(D.cover&&D.cover.note)||(D.tabs&&!D.tabs.includes('read')?`Mở Practice để đọc bài và làm ${totalQ()} câu hỏi.`:null)||`Đọc xong, mở Practice để làm ${totalQ()} câu hỏi. Mỗi chương chạy từng câu; chạm vào từ gạch chân để xem nghĩa.`;
 document.addEventListener('click',e=>{const li=e.target.closest('[data-toc]');if(li){R.ch=+li.dataset.toc;R.s=0;go('read')}});
 
 /* ============ GAME MỞ ĐẦU (nếu file có ghép game) ============ */
