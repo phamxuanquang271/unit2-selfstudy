@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><script id="vchk">(function(){var V='20261212170901';window.__BUILD=V;
+<head><script id="vchk">(function(){var V='20261213110829';window.__BUILD=V;
 if(location.protocol==='file:')return;
 var K='vchk:'+location.pathname,top=window.top===window,last=Date.now(),shown=false;
 function get(){var u=new URL('version.json',location.href);u.searchParams.set('t',Date.now());
@@ -2347,6 +2347,86 @@ document.addEventListener('pointerdown',()=>auInit());
      hw_progress/<uid>.data → wlog trong lần lưu giờ học (không tốn thêm lượt ghi). Chỉ ghi khi có tài khoản hw:me.
    Chỉ 3 loại (yêu cầu 11/12): fast (trả lời quá nhanh) · away (rời trang khi đang làm) · flash (bấm Đã thuộc quá nhanh).
    Ngoài ra chỉ ghi (không nhắc): paste (cố dán chữ, nocopy.js đã chặn) và các lần mở bài. */
+/* Phân loại từng khoảng 5 giây để đếm phút học (dùng chung cho kit/hwtime.js và trang Góc học):
+   w = làm bài (bấm, gõ, chọn, kéo thả trong 60 giây gần nhất) · m = đang nghe/xem (audio/video đang phát)
+   r = đọc (chỉ cuộn, hoặc chưa quá 3 phút từ thao tác cuối) · i = treo (trang mở, không thao tác thật).
+   Di chuột KHÔNG tính là thao tác. Phần "đọc" chưa có thao tác xác nhận được giữ chờ (pend): có thao tác
+   hoặc bấm "Em đang học" thì tính là học, còn bỏ máy thì chuyển thành treo. */
+(function () {
+  if (window.__hwa) return;
+  var now = function () { return Date.now(); }, T = { w: 0, r: now(), m: 0 }, METERS = [];
+  function mark(k) {
+    var t = now();
+    if (k === 'v') { T.r = Math.max(T.r, t); return; }                // quay lại tab: cho 3 phút, chưa phải thao tác
+    if (k === 'w') T.w = t; else if (k === 'm') T.m = t; else T.r = t;
+    METERS.forEach(function (m) { m.act(); });
+  }
+  var W = ['click', 'keydown', 'input', 'change', 'drop', 'dragend'], R = ['scroll', 'wheel', 'touchstart', 'touchmove'];
+  function hook(w) {
+    try {
+      W.forEach(function (e) { w.addEventListener(e, function () { mark('w'); }, { passive: true, capture: true }); });
+      R.forEach(function (e) { w.addEventListener(e, function () { mark('r'); }, { passive: true, capture: true }); });
+      w.addEventListener('pointerup', function (e) { if (e.pointerType === 'mouse') mark('w'); }, { passive: true, capture: true });
+      w.addEventListener('message', function (e) { var d = e.data; if (d && d.hwAct) mark(d.k === 'w' || d.k === 'm' ? d.k : 'r'); });
+    } catch (e) {}
+  }
+  hook(window);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') mark('v'); else METERS.forEach(function (m) { m.settle(); });
+  });
+  function patch(w) {                                                  // bắt cả new Audio() không nằm trong trang
+    try { var P = w.HTMLMediaElement.prototype, o = P.play; if (P.__hwp) return; P.__hwp = 1;
+      P.play = function () { try { var L = w.__hwMed || (w.__hwMed = []); if (L.indexOf(this) < 0) L.push(this); if (L.length > 40) L.shift(); } catch (e) {} return o.apply(this, arguments); };
+    } catch (e) {}
+  }
+  patch(window);
+  function playingIn(w, dep) {
+    try {
+      if (w.speechSynthesis && w.speechSynthesis.speaking) return true;
+      var L = [].slice.call(w.document.querySelectorAll('audio,video')).concat(w.__hwMed || []);
+      for (var i = 0; i < L.length; i++) if (!L[i].paused && !L[i].ended && !L[i].muted && L[i].volume > 0) return true;
+      if (dep < 3) { var f = w.document.querySelectorAll('iframe');
+        for (var j = 0; j < f.length; j++) { var c = f[j].contentWindow; if (c) { patch(c); if (playingIn(c, dep + 1)) return true; } } }
+    } catch (e) {}
+    return false;
+  }
+  function kind() {
+    var t = now();
+    if (t - T.w < 60000) return 'w';
+    if (t - T.m < 12000 || playingIn(window, 0)) { T.r = Math.max(T.r, t); return 'm'; }
+    return t - Math.max(T.w, T.r) < 180000 ? 'r' : 'i';
+  }
+  /* meter({ask:true}) — bộ đếm: tick(giây) mỗi 5 giây khi trang đang hiện; take() lấy phần đã chốt {w,r,i}. */
+  function meter(o) {
+    o = o || {};
+    var c = { w: 0, r: 0, i: 0 }, pend = 0, asking = 0, askAt = 0, closeAsk = null;
+    var M = {
+      tick: function (s) {
+        var k = kind();
+        if (k === 'w') c.w += s; else if (k === 'm') c.r += s; else if (k === 'r') pend += s;
+        else {
+          c.i += s;
+          if (!asking) { asking = 1; askAt = now();
+            if (o.ask && window.__hww && window.__hww.ask) closeAsk = window.__hww.ask(function () { mark('w'); }); }
+        }
+        return k;
+      },
+      act: function () {
+        if (pend) { if (asking && now() - askAt > 120000) c.i += pend; else c.r += pend; pend = 0; }
+        if (asking) { asking = 0; if (closeAsk) closeAsk(); closeAsk = null; }
+      },
+      settle: function () { if (pend) { if (asking) c.i += pend; else c.r += pend; pend = 0; } },
+      take: function () { var x = { w: c.w, r: c.r, i: c.i }; c.w = c.r = c.i = 0; return x; },
+      back: function (x) { c.w += x.w; c.r += x.r; c.i += x.i; },
+      peek: function () { return { w: c.w, r: c.r, i: c.i, p: pend }; },
+      stop: function () { M.settle(); if (closeAsk) closeAsk(); closeAsk = null; asking = 0; var n = METERS.indexOf(M); if (n >= 0) METERS.splice(n, 1); }
+    };
+    METERS.push(M);
+    return M;
+  }
+  window.__hwa = { mark: mark, hook: hook, kind: kind, meter: meter, playing: function () { return playingIn(window, 0); } };
+})();
+
 (function () {
   try {
     if (window.__VIEW || /[?&]view=1/.test(location.search) || window.__hww) return;
@@ -2379,7 +2459,7 @@ document.addEventListener('pointerdown',()=>auInit());
     }
     var lastAct = now();
     ['pointerdown', 'keydown', 'scroll', 'touchstart', 'input', 'wheel'].forEach(function (e) { addEventListener(e, function () { lastAct = now(); }, { passive: true, capture: true }); });
-    setInterval(function () { if (document.visibilityState === 'visible' && now() - lastAct < 90000) { ses.a += 5; ses.e = now(); } }, 5000);
+    setInterval(function () { if (document.visibilityState !== 'visible') return; if (window.__hwa.kind() !== 'i') { ses.a += 5; ses.e = now(); } }, 5000);
     setInterval(saveSes, 20000);
     addEventListener('pagehide', saveSes);
 
@@ -2393,6 +2473,7 @@ document.addEventListener('pointerdown',()=>auInit());
       '#hwwD{position:fixed;inset:0;z-index:2147483646;background:rgba(20,40,36,.45);display:flex;align-items:center;justify-content:center;padding:20px;font:14px/1.5 "Be Vietnam Pro",system-ui,sans-serif}' +
       '#hwwD .bx{background:#fff;color:#22201b;border-radius:18px;padding:20px 20px 16px;max-width:360px;text-align:center;box-shadow:0 20px 50px -10px rgba(0,0,0,.4);justify-content:center}' +
       '#hwwD .i{font-size:40px}#hwwD h4{font-size:19px;margin:4px 0 6px}#hwwD p{margin:0 0 14px;color:#4a463e}';
+    css += css.slice(css.indexOf('#hwwD{')).replace(/#hwwD/g, '#hwwA');
     var st = document.createElement('style'); st.textContent = css; (document.head || document.documentElement).appendChild(st);
     var MSG = {
       fast: ['🐢', 'Chậm lại một chút nhé', 'Em vừa trả lời 3 câu, mỗi câu chưa tới 3 giây. Đọc kỹ câu hỏi rồi hãy chọn, đúng quan trọng hơn nhanh.',
@@ -2487,7 +2568,20 @@ document.addEventListener('pointerdown',()=>auInit());
       if (fcRun >= 5) { log('flash', { n: fcRun }); fcRun = 0; nudge('flash'); }
     }, true);
 
-    window.__hww = { nudge: nudge, log: log };
+    /* ---------- treo máy: hỏi "Em còn đang học không?" (kit/hwtime.js và Góc học gọi khi trang mở 3 phút không thao tác) ---------- */
+    function ask(onYes) {
+      var old = document.getElementById('hwwA'); if (old) old.remove();
+      var el = document.createElement('div'); el.id = 'hwwA'; el.setAttribute('role', 'alertdialog');
+      el.innerHTML = '<div class="bx"><div class="i">💤</div><h4>Em còn đang học không?</h4><p>Đã 3 phút chưa thấy em thao tác trên bài. ' +
+        'Khi em không học, đồng hồ tạm dừng. Em vẫn đang đọc thì bấm nút dưới đây để tính giờ tiếp nhé.</p><div class="hwwB"><button data-y>Em đang học</button></div></div>';
+      (document.body || document.documentElement).appendChild(el);
+      var done = function () { if (el.parentNode) el.remove(); };
+      el.querySelector('[data-y]').onclick = function () { done(); if (onYes) onYes(); };
+      log('idle');
+      return done;
+    }
+
+    window.__hww = { nudge: nudge, log: log, ask: ask };
   } catch (e) { /* không làm hỏng trang bài nếu lỗi */ }
 })();
 
@@ -2672,12 +2766,16 @@ document.addEventListener('pointerdown',()=>auInit());
     addEventListener('scroll', onScroll, { passive: true }); document.addEventListener('scroll', onScroll, { passive: true, capture: true });
   } catch (e) { /* không làm hỏng trang bài nếu lỗi */ }
 })();
-</script><script>/* Trang bài nằm trong khung (iframe) của trang khác: báo "có thao tác" lên trang cha để đếm giờ học (kit/hwtime.js). */
+</script><script>/* Trang bài nằm trong khung (iframe) của trang khác: báo thao tác lên trang cha để đếm giờ học (kit/hwtime.js).
+   k: 'w' làm bài (bấm, gõ, chọn) · 'r' chỉ cuộn · 'm' đang phát audio/video. Di chuột không báo. */
 (function () {
   if (window.top === window) return;
-  var last = 0;
-  function ping() { var n = Date.now(); if (n - last > 5000) { last = n; try { parent.postMessage({ hwAct: 1 }, '*'); } catch (e) {} } }
-  ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove', 'input', 'wheel'].forEach(function (e) { addEventListener(e, ping, { passive: true, capture: true }); });
+  var last = {};
+  function ping(k) { var n = Date.now(); if (n - (last[k] || 0) > 3000) { last[k] = n; try { parent.postMessage({ hwAct: 1, k: k }, '*'); } catch (e) {} } }
+  ['click', 'keydown', 'input', 'change', 'drop', 'dragend'].forEach(function (e) { addEventListener(e, function () { ping('w'); }, { passive: true, capture: true }); });
+  ['scroll', 'wheel', 'touchstart', 'touchmove'].forEach(function (e) { addEventListener(e, function () { ping('r'); }, { passive: true, capture: true }); });
+  addEventListener('pointerup', function (e) { if (e.pointerType === 'mouse') ping('w'); }, { passive: true, capture: true });
+  setInterval(function () { if (window.__hwa && window.__hwa.playing()) ping('m'); }, 5000);
 })();
 </script>
 </body>
