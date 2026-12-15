@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><script id="vchk">(function(){var V='20261213112517';window.__BUILD=V;
+<head><script id="vchk">(function(){var V='20261215161350';window.__BUILD=V;
 if(location.protocol==='file:')return;
 var K='vchk:'+location.pathname,top=window.top===window,last=Date.now(),shown=false;
 function get(){var u=new URL('version.json',location.href);u.searchParams.set('t',Date.now());
@@ -1295,11 +1295,13 @@ window.__WB={"key": "u2:wb", "where": "reading"};window.__WB.src=(window.READING
    (cùng tên miền nên trang unit và bài đọc lồng bên trong dùng chung một sổ;
     trang unit đồng bộ khoá này lên mạng cùng tiến độ → giáo viên xem được).
    Nghĩa: lấy từ danh sách từ vựng của bài đọc nếu có, nếu không thì tra theo ngữ cảnh.
+   Trang Góc học: __WB={key, where:'hub', hub:{pick(node,w)→null|{ctx,src,…}, find(w)→nghĩa trong bộ từ, add(p)→Promise nhãn, say(w,m)}}:
+   chỉ tra trong vùng hub cho phép, sổ từ do Góc học ghi (kit/homework/homework.html).
    Mở sổ: WB.open(); ôn flashcard: WB.review().
    ====================================================================== */
 (function(){
 const CFG=window.__WB||{};if(!CFG.key)return;
-const KEY=CFG.key,VIEW=!!window.__VIEW;
+const KEY=CFG.key,VIEW=!!window.__VIEW,HUB=CFG.hub||null;
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const norm=s=>String(s).toLowerCase().replace(/[’‘`]/g,"'").replace(/[^a-z0-9' -]+/g,' ').replace(/\s+/g,' ').trim();
@@ -1368,6 +1370,19 @@ function toast(t){if(!toastEl){toastEl=document.createElement('div');toastEl.id=
   toastEl.textContent=t;toastEl.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>toastEl.classList.remove('on'),2000)}
 function hideChip(){if(chip)chip.hidden=true;pending=null}
 function inField(n){const el=n&&(n.nodeType===1?n:n.parentElement);return !!(el&&el.closest&&el.closest('input,textarea,select,nav,header,[contenteditable],#wbPanel,#wbChip,.dv-shell,canvas'))}
+/* câu có chữ Việt (dòng giải thích đáp án) không dùng làm ví dụ: lộ nghĩa của từ */
+const isVi=t=>/[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(String(t||'').normalize('NFC'));
+const exOf=x=>x.ctx&&!isVi(x.ctx)?x.ctx:((x.m&&x.m.ex)||'');
+/* bôi từ trong dòng giải thích: lấy câu tiếng Anh của đề (điền chữ đã làm vào chỗ trống) nếu câu đó có từ này */
+function askOf(node,word){
+  const el=node&&(node.nodeType===1?node:node.parentElement),it=el&&el.closest('.item'),qt=it&&it.querySelector('.qt');if(!qt)return '';
+  const c=qt.cloneNode(true),src=qt.querySelectorAll('input,select,textarea');
+  c.querySelectorAll('input,select,textarea').forEach((x,i)=>{const v=src[i];x.replaceWith(' '+(v.tagName==='INPUT'&&v.value.trim()?v.value.trim():'…')+' ')});
+  c.querySelectorAll('br').forEach(x=>x.replaceWith(' '));
+  const t=(c.textContent||'').replace(/\s+/g,' ').replace(/ ([.,!?;:])/g,'$1').trim().replace(/([.!?])\s+[A-Z]{3,}$/,'$1');   // bỏ từ gốc in hoa của bài word formation
+  return t.length<=260&&!/→|_ _/.test(t)&&!isVi(t)&&t.toLowerCase().includes(word.toLowerCase())?t:'';
+}
+function ctxOf(node,word){const raw=sentenceOf(node,word);return isVi(raw)?{ctx:askOf(node,word),hint:raw}:{ctx:raw}}   // hint: chỉ để tra nghĩa đúng ngữ cảnh, không lưu
 function sentenceOf(node,word){
   const el=node&&(node.nodeType===1?node:node.parentElement);if(!el)return '';
   const blk=el.closest('.ps,.ss,p,li,.qt,.q,td,.passage,.inst,.item,.chk,div')||el;
@@ -1388,14 +1403,14 @@ function onSel(){
   let t=s.toString().replace(/[\s ]+/g,' ').trim().replace(/^[^A-Za-z]+|[^A-Za-z']+$/g,'');
   if(!t||t.length>40||!/^[A-Za-z][A-Za-z'’\- ]*$/.test(t)||t.split(' ').length>4||inField(s.anchorNode)){hideChip();return}
   const r=s.getRangeAt(0).getBoundingClientRect();if(!r.width&&!r.height){hideChip();return}
-  pending={w:t,ctx:sentenceOf(s.anchorNode,t),src:srcOf(s.anchorNode)};
+  pending=HUB?HUB.pick(s.anchorNode,t):{w:t,...ctxOf(s.anchorNode,t),src:srcOf(s.anchorNode)};if(!pending){hideChip();return}
   if(!chip){chip=document.createElement('button');chip.id='wbChip';chip.type='button';chip.textContent='📖 Tra từ';document.body.appendChild(chip);
     chip.addEventListener('pointerdown',e=>e.preventDefault());chip.addEventListener('click',()=>{const p=pending;let r=chip.getBoundingClientRect();try{const g=getSelection();if(g.rangeCount){const q=g.getRangeAt(0).getBoundingClientRect();if(q.width||q.height)r=q}}catch(e){}if(p)dict(p,r);hideChip();try{getSelection().removeAllRanges()}catch(e){}})}
   chip.hidden=false;const top=r.top-42<8?r.bottom+8:r.top-42;
   chip.style.top=Math.max(8,top)+'px';chip.style.left=Math.max(8,Math.min(innerWidth-110,r.left+r.width/2-48))+'px';
 }
 let selT;document.addEventListener('selectionchange',()=>{clearTimeout(selT);selT=setTimeout(onSel,250)});
-addEventListener('scroll',()=>{if(chip&&!chip.hidden)onSel()},{passive:true});
+addEventListener('scroll',()=>{if(chip&&!chip.hidden)onSel()},{passive:true,capture:!!HUB});
 
 /* ---------- thêm từ + tra nghĩa ---------- */
 function fromReading(w){
@@ -1449,19 +1464,19 @@ function dict(p,rect){
   if(VIEW||!p||!p.w)return;
   const w=p.w.trim(),seq=++DSEQ;
   if(!DC){DC=document.createElement('div');DC.id='wbDict';DC.setAttribute('role','dialog');DC.setAttribute('aria-label','Tra từ');document.body.appendChild(DC);
-    addEventListener('keydown',e=>{if(e.key==='Escape'&&DC&&!DC.hidden)DC.hidden=true});
+    addEventListener('keydown',e=>{if(e.key==='Escape'&&DC&&!DC.hidden){DC.hidden=true;if(HUB)e.stopImmediatePropagation()}},!!HUB);   // Góc học: Esc chỉ đóng thẻ nghĩa, không đóng lượt học
     document.addEventListener('pointerdown',e=>{if(DC&&!DC.hidden&&!DC.contains(e.target)&&e.target.id!=='wbChip')DC.hidden=true},true)}
   const hb=document.getElementById('hlBar');if(hb)hb.hidden=true;
-  let m=fromReading(w)||fromUnit(w),from=m?'Từ vựng của bài':'';
-  if(!m){const c=cGet(cKey(w,p.ctx));if(c){m=c;from=p.ctx?'Nghĩa theo câu này':'Nghĩa thông dụng'}}
-  let draw=()=>{if(seq!==DSEQ)return;const have=api.has(w);
+  let m=HUB?HUB.find(w):fromReading(w)||fromUnit(w),done='';let from=m?'Từ vựng của bài':'';
+  if(!m){const c=cGet(cKey(w,p.ctx||p.hint));if(c){m=c;from=p.ctx||p.hint?'Nghĩa theo câu này':'Nghĩa thông dụng'}}
+  let draw=()=>{if(seq!==DSEQ)return;const have=HUB?!!done:api.has(w);
     DC.innerHTML=`<div class="wdH"><b>${esc(w)}</b><span class="ipa">${esc((m&&m.ipa)||'')}</span><span class="sp"></span><button type="button" data-a="say" title="Nghe phát âm">🔊</button><button type="button" data-a="x" title="Đóng">✕</button></div>
       <div class="wdB">${m?`<div class="wdTag">${m.pos?`<b>${esc(m.pos)}</b>`:''}${esc(from)}</div><div class="wdVi">${esc(m.vi)}</div>${m.en?`<div class="wdEn">${esc(m.en)}</div>`:''}${m.ex?`<div class="wdEx">${esc(m.ex)}${m.exVi?`<i>${esc(m.exVi)}</i>`:''}</div>`:''}`
-        :`<div class="wdLoad">${DC.dataset.fail?'Chưa tra được nghĩa (mạng yếu?). Thử lại sau nhé.':(p.ctx?'Đang tra nghĩa theo câu…':'Đang tra nghĩa…')}</div>`}</div>
-      <div class="wdF">${have?'<div class="have">✓ Đã có trong sổ từ</div>':`<button class="wbBtn" type="button" data-a="add">＋ Thêm vào sổ từ</button>`}</div>`;
+        :`<div class="wdLoad">${DC.dataset.fail?'Chưa tra được nghĩa (mạng yếu?). Thử lại sau nhé.':(p.ctx||p.hint?'Đang tra nghĩa theo câu…':'Đang tra nghĩa…')}</div>`}</div>
+      <div class="wdF">${have?`<div class="have">${esc(done||'✓ Đã có trong sổ từ')}</div>`:`<button class="wbBtn" type="button" data-a="add" ${HUB&&!m&&!DC.dataset.fail?'disabled':''}>＋ Thêm vào sổ từ</button>`}</div>`;
     DC.querySelector('[data-a=x]').onclick=()=>{DC.hidden=true};
-    DC.querySelector('[data-a=say]').onclick=()=>speak({w,m});
-    const ad=DC.querySelector('[data-a=add]');if(ad)ad.onclick=()=>{add({w,ctx:p.ctx||'',src:p.src||'',m:m&&m.vi?m:null});draw()};
+    DC.querySelector('[data-a=say]').onclick=()=>HUB?HUB.say(w,m):speak({w,m});
+    const ad=DC.querySelector('[data-a=add]');if(ad)ad.onclick=HUB?async()=>{ad.disabled=true;ad.textContent='Đang lưu…';try{done=await HUB.add({...p,w,m:m&&m.vi?m:null});if(window.SFX)SFX.play('pop')}catch(e){toast('Chưa lưu được (kiểm tra mạng).')}draw()}:()=>{add({w,ctx:p.ctx||'',src:p.src||'',m:m&&m.vi?m:null});draw()};
   };
   // vị trí: dưới chỗ bôi / nút; không đủ chỗ thì lên trên; không tràn màn hình
   const r=rect||{left:innerWidth/2-180,top:80,bottom:80,width:360};
@@ -1470,7 +1485,7 @@ function dict(p,rect){
     DC.style.top=top+'px';DC.style.left=Math.max(10,Math.min(innerWidth-W-10,r.left+(r.width||0)/2-W/2))+'px'};
   const draw0=draw;draw=()=>{draw0();place()};
   delete DC.dataset.fail;DC.hidden=false;draw();
-  if(!m)aiMean(w,p.ctx).then(x=>{if(seq!==DSEQ)return;if(x){m=x;from=p.ctx?'Nghĩa theo câu này':'Nghĩa thông dụng';cSet(cKey(w,p.ctx),x)}else DC.dataset.fail=1;draw()});
+  if(!m)aiMean(w,p.ctx||p.hint).then(x=>{if(seq!==DSEQ)return;if(x){m=x;from=p.ctx||p.hint?'Nghĩa theo câu này':'Nghĩa thông dụng';cSet(cKey(w,p.ctx||p.hint),x)}else DC.dataset.fail=1;draw()});
 }
 function fillMissing(){load().items.filter(x=>!x.m).slice(0,8).forEach(x=>lookup(x.id))}
 
@@ -1504,7 +1519,7 @@ function renderList(){
     ${items.length?groups.map(g=>`<div class="wbSrc">${esc(g.s||'Khác')}</div>`+g.a.map(x=>{const m=x.m;return `<div class="wbRow ${x.k?'known':''}" data-id="${esc(x.id)}"><div>
       <div class="wbW">${esc(x.w)} ${m&&(m.pos||m.ipa)?`<i>${esc([m.pos,m.ipa].filter(Boolean).join(' · '))}</i>`:''}</div>
       ${m?`<div class="wbVi">${esc(m.vi)}</div>${m.en?`<div class="wbEn">${esc(m.en)}</div>`:''}`:`<div class="wbEn">Đang tra nghĩa… (cần mạng)</div>`}
-      ${x.ctx?`<div class="wbCtx">${q(x.ctx,x.w)}</div>`:''}</div>
+      ${exOf(x)?`<div class="wbCtx">${q(exOf(x),x.w)}</div>`:''}</div>
       <div class="wbAct"><button data-a="say" title="Nghe">🔊</button>${VIEW?'':`<button data-a="k" class="${x.k?'on':''}" title="Đánh dấu đã thuộc">${x.k?'✓ Đã thuộc':'Đã thuộc?'}</button><button data-a="del" title="Xoá khỏi sổ">✕</button>`}</div></div>`}).join('')).join('')
       :'<div class="wbEmpty">Sổ từ đang trống. Bôi đen một từ chưa biết trong bài rồi bấm <b>＋ Sổ từ</b> để thêm.</div>'}</div>`;
   $('#wbX').onclick=close;
@@ -1531,7 +1546,7 @@ function showCard(){
   const m=x.m||{};
   $('#wbBox').innerHTML=`<header><h3>🃏 Flashcard<small>Thẻ ${FC.done+1} · còn ${FC.q.length} thẻ</small></h3><button class="wbBtn alt" id="wbBackL">← Sổ từ</button><button class="wbBtn alt" id="wbX">Đóng</button></header>
    <div class="wbBody"><div class="wbCard"><div class="wbInner" id="wbIn">
-     <div class="wbFace"><div class="wbBig">${esc(x.w)}</div>${x.ctx?`<div class="wbCtx" style="max-width:440px">${q(x.ctx,x.w)}</div>`:''}<div class="wbSmall">Nhớ nghĩa rồi chạm để lật thẻ</div></div>
+     <div class="wbFace"><div class="wbBig">${esc(x.w)}</div>${exOf(x)?`<div class="wbCtx" style="max-width:440px">${q(exOf(x),x.w)}</div>`:''}<div class="wbSmall">Nhớ nghĩa rồi chạm để lật thẻ</div></div>
      <div class="wbFace wbBack"><div class="wbSmall">${esc(x.w)}${m.pos||m.ipa?' · '+esc([m.pos,m.ipa].filter(Boolean).join(' · ')):''}</div><div class="wbMid">${esc(m.vi||'(chưa có nghĩa – cần mạng để tra)')}</div>
        ${m.en?`<div class="wbSmall">${esc(m.en)}</div>`:''}${m.ex?`<div class="wbCtx">${esc(m.ex)}</div>${m.exVi?`<div class="wbSmall">${esc(m.exVi)}</div>`:''}`:''}</div>
    </div></div>
