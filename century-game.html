@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><script id="vchk">(function(){var V='20261223180505';window.__BUILD=V;
+<meta charset="utf-8"><script id="vchk">(function(){var V='20261225025211';window.__BUILD=V;
 if(location.protocol==='file:')return;
 var K='vchk:'+location.pathname,top=window.top===window,last=Date.now(),shown=false;
 function get(){var u=new URL('version.json',location.href);u.searchParams.set('t',Date.now());
@@ -283,8 +283,19 @@ function sceneImage(id){
    ====================================================================== */
 const A={ctx:null,master:null,mus:null,timer:0,next:0,step:0,muted:false,pour:null,voice:null};
 try{A.muted=localStorage.getItem('dv_game_muted')==='1'}catch(e){}
+/* iPhone gạt im lặng thì Web Audio tắt hẳn, mất cả lời dẫn. Trong lúc chơi chuyển sang kiểu phát "playback" (như nghe nhạc) để vẫn nghe được;
+   iPhone đời cũ chưa có lệnh này thì chạy kèm một thẻ audio im lặng, Web Audio sẽ kêu theo. Chơi xong trả lại như cũ. */
+let QUIET=null;
+function voiceOn(on){
+  try{if(navigator.audioSession){navigator.audioSession.type=on?'playback':'auto';return}}catch(e){}
+  if(!/iP(hone|ad|od)/.test(navigator.userAgent)&&!(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform)))return;
+  if(!on){if(QUIET)QUIET.pause();return}
+  if(!QUIET){QUIET=new Audio('data:audio/wav;base64,'+btoa('RIFF\x64\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0@\x1f\0\0@\x1f\0\0\x01\0\x08\0data@\x1f\0\0'+'\x80'.repeat(8000)));QUIET.loop=true}
+  if(QUIET.paused)QUIET.play().catch(()=>{});
+}
 function audioInit(){
-  if(A.ctx){if(A.ctx.state==='suspended')A.ctx.resume().catch(()=>{});return}
+  voiceOn(!A.muted);
+  if(A.ctx){if(A.ctx.state!=='running')A.ctx.resume().catch(()=>{});return}
   const C=window.AudioContext||window.webkitAudioContext;if(!C)return;try{A.ctx=new C()}catch(e){return}
   A.master=A.ctx.createGain();A.master.gain.value=A.muted?0:1;A.master.connect(A.ctx.destination);
   A.mus=A.ctx.createGain();A.mus.gain.value=.4;A.mus.connect(A.master);
@@ -341,9 +352,12 @@ try{speechSynthesis.addEventListener('voiceschanged',pickVoice);pickVoice()}catc
 let VS=null,VT=0;
 function speak(text,cb){
   hush();const tok=VT;
-  if(!VOICE[text]||!A.ctx||A.ctx.state!=='running'){speakTTS(text,cb);return}
-  buf('v',text).then(b=>{if(tok!==VT||!A.ctx)return;const s=A.ctx.createBufferSource();s.buffer=b;s.connect(A.vox);
-    s.onended=()=>{if(tok===VT&&VS===s){VS=null;cb()}};VS=s;s.start()}).catch(()=>{if(tok===VT)speakTTS(text,cb)});
+  if(!VOICE[text]||!A.ctx){speakTTS(text,cb);return}
+  const go=()=>{if(tok!==VT||!A.ctx)return;if(A.ctx.state!=='running'){speakTTS(text,cb);return}
+    buf('v',text).then(b=>{if(tok!==VT||!A.ctx)return;const s=A.ctx.createBufferSource();s.buffer=b;s.connect(A.vox);
+      s.onended=()=>{if(tok===VT&&VS===s){VS=null;cb()}};VS=s;s.start()}).catch(()=>{if(tok===VT)speakTTS(text,cb)})};
+  if(A.ctx.state==='running')go();
+  else Promise.race([A.ctx.resume().catch(()=>{}),new Promise(r=>setTimeout(r,800))]).then(go);   // điện thoại: vừa bấm thì bộ phát chưa kịp mở, chờ một chút để đọc bằng bản thu thay vì giọng máy
 }
 function speakTTS(text,cb){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-GB';if(A.voice)u.voice=A.voice;u.rate=.95;u.onend=cb;u.onerror=cb;speechSynthesis.speak(u)}catch(e){cb()}}
 function hush(){VT++;try{speechSynthesis.cancel()}catch(e){}if(VS){const s=VS;VS=null;try{s.onended=null;s.stop()}catch(e){}}}
@@ -528,7 +542,7 @@ function loop(now){
   raf=requestAnimationFrame(loop);
 }
 
-function setMuted(m){A.muted=m;try{localStorage.setItem('dv_game_muted',m?'1':'0')}catch(e){}if(A.master)A.master.gain.setTargetAtTime(m?0:1,A.ctx.currentTime,.03);if(m){hush();pour(false)}$('snd').textContent=m?'MUTED':'SOUND'}
+function setMuted(m){A.muted=m;if(A.ctx)voiceOn(!m);try{localStorage.setItem('dv_game_muted',m?'1':'0')}catch(e){}if(A.master)A.master.gain.setTargetAtTime(m?0:1,A.ctx.currentTime,.03);if(m){hush();pour(false)}$('snd').textContent=m?'MUTED':'SOUND'}
 function setLang(en){root.classList.toggle('dv-en',en);$('lang').textContent=en?'EN':'EN·VI';try{localStorage.setItem('dv_game_lang',en?'en':'bi')}catch(e){}}
 
 function start(cb){
@@ -559,7 +573,7 @@ function start(cb){
 function onKey(e){if(e.key==='Escape'&&root&&!root.querySelector('.dv-modal').hidden)closeCard()}
 function finish(toRead,silent){
   if(!alive)return;ambStop();alive=false;cancelAnimationFrame(raf);stopNarr();pour(false);clearTimeout(hintTm);
-  clearInterval(A.timer);try{A.ctx&&A.ctx.close()}catch(e){}A.ctx=null;A.master=null;A.mus=null;
+  clearInterval(A.timer);voiceOn(false);try{A.ctx&&A.ctx.close()}catch(e){}A.ctx=null;A.master=null;A.mus=null;
   document.removeEventListener('keydown',onKey);
   if(root)root.remove();root=null;
   const cb=onDone;onDone=null;if(!silent&&cb)cb(!!toRead);

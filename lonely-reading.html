@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><script id="vchk">(function(){var V='20261223180505';window.__BUILD=V;
+<head><script id="vchk">(function(){var V='20261225025211';window.__BUILD=V;
 if(location.protocol==='file:')return;
 var K='vchk:'+location.pathname,top=window.top===window,last=Date.now(),shown=false;
 function get(){var u=new URL('version.json',location.href);u.searchParams.set('t',Date.now());
@@ -684,8 +684,19 @@ function sceneImage(id){
    ====================================================================== */
 const A={ctx:null,master:null,mus:null,timer:0,next:0,step:0,muted:false,pour:null,voice:null};
 try{A.muted=localStorage.getItem('dv_game_muted')==='1'}catch(e){}
+/* iPhone gạt im lặng thì Web Audio tắt hẳn, mất cả lời dẫn. Trong lúc chơi chuyển sang kiểu phát "playback" (như nghe nhạc) để vẫn nghe được;
+   iPhone đời cũ chưa có lệnh này thì chạy kèm một thẻ audio im lặng, Web Audio sẽ kêu theo. Chơi xong trả lại như cũ. */
+let QUIET=null;
+function voiceOn(on){
+  try{if(navigator.audioSession){navigator.audioSession.type=on?'playback':'auto';return}}catch(e){}
+  if(!/iP(hone|ad|od)/.test(navigator.userAgent)&&!(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform)))return;
+  if(!on){if(QUIET)QUIET.pause();return}
+  if(!QUIET){QUIET=new Audio('data:audio/wav;base64,'+btoa('RIFF\x64\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0@\x1f\0\0@\x1f\0\0\x01\0\x08\0data@\x1f\0\0'+'\x80'.repeat(8000)));QUIET.loop=true}
+  if(QUIET.paused)QUIET.play().catch(()=>{});
+}
 function audioInit(){
-  if(A.ctx){if(A.ctx.state==='suspended')A.ctx.resume().catch(()=>{});return}
+  voiceOn(!A.muted);
+  if(A.ctx){if(A.ctx.state!=='running')A.ctx.resume().catch(()=>{});return}
   const C=window.AudioContext||window.webkitAudioContext;if(!C)return;try{A.ctx=new C()}catch(e){return}
   A.master=A.ctx.createGain();A.master.gain.value=A.muted?0:1;A.master.connect(A.ctx.destination);
   A.mus=A.ctx.createGain();A.mus.gain.value=.4;A.mus.connect(A.master);
@@ -742,9 +753,12 @@ try{speechSynthesis.addEventListener('voiceschanged',pickVoice);pickVoice()}catc
 let VS=null,VT=0;
 function speak(text,cb){
   hush();const tok=VT;
-  if(!VOICE[text]||!A.ctx||A.ctx.state!=='running'){speakTTS(text,cb);return}
-  buf('v',text).then(b=>{if(tok!==VT||!A.ctx)return;const s=A.ctx.createBufferSource();s.buffer=b;s.connect(A.vox);
-    s.onended=()=>{if(tok===VT&&VS===s){VS=null;cb()}};VS=s;s.start()}).catch(()=>{if(tok===VT)speakTTS(text,cb)});
+  if(!VOICE[text]||!A.ctx){speakTTS(text,cb);return}
+  const go=()=>{if(tok!==VT||!A.ctx)return;if(A.ctx.state!=='running'){speakTTS(text,cb);return}
+    buf('v',text).then(b=>{if(tok!==VT||!A.ctx)return;const s=A.ctx.createBufferSource();s.buffer=b;s.connect(A.vox);
+      s.onended=()=>{if(tok===VT&&VS===s){VS=null;cb()}};VS=s;s.start()}).catch(()=>{if(tok===VT)speakTTS(text,cb)})};
+  if(A.ctx.state==='running')go();
+  else Promise.race([A.ctx.resume().catch(()=>{}),new Promise(r=>setTimeout(r,800))]).then(go);   // điện thoại: vừa bấm thì bộ phát chưa kịp mở, chờ một chút để đọc bằng bản thu thay vì giọng máy
 }
 function speakTTS(text,cb){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-GB';if(A.voice)u.voice=A.voice;u.rate=.95;u.onend=cb;u.onerror=cb;speechSynthesis.speak(u)}catch(e){cb()}}
 function hush(){VT++;try{speechSynthesis.cancel()}catch(e){}if(VS){const s=VS;VS=null;try{s.onended=null;s.stop()}catch(e){}}}
@@ -979,7 +993,7 @@ function loop(now){
   raf=requestAnimationFrame(loop);
 }
 
-function setMuted(m){A.muted=m;try{localStorage.setItem('dv_game_muted',m?'1':'0')}catch(e){}if(A.master)A.master.gain.setTargetAtTime(m?0:1,A.ctx.currentTime,.03);if(m){hush();pour(false)}$('snd').textContent=m?'MUTED':'SOUND'}
+function setMuted(m){A.muted=m;if(A.ctx)voiceOn(!m);try{localStorage.setItem('dv_game_muted',m?'1':'0')}catch(e){}if(A.master)A.master.gain.setTargetAtTime(m?0:1,A.ctx.currentTime,.03);if(m){hush();pour(false)}$('snd').textContent=m?'MUTED':'SOUND'}
 function setLang(en){root.classList.toggle('dv-en',en);$('lang').textContent=en?'EN':'EN·VI';try{localStorage.setItem('dv_game_lang',en?'en':'bi')}catch(e){}}
 
 function start(cb){
@@ -1010,7 +1024,7 @@ function start(cb){
 function onKey(e){if(e.key==='Escape'&&root&&!root.querySelector('.dv-modal').hidden)closeCard()}
 function finish(toRead,silent){
   if(!alive)return;ambStop();alive=false;cancelAnimationFrame(raf);stopNarr();pour(false);clearTimeout(hintTm);
-  clearInterval(A.timer);try{A.ctx&&A.ctx.close()}catch(e){}A.ctx=null;A.master=null;A.mus=null;
+  clearInterval(A.timer);voiceOn(false);try{A.ctx&&A.ctx.close()}catch(e){}A.ctx=null;A.master=null;A.mus=null;
   document.removeEventListener('keydown',onKey);
   if(root)root.remove();root=null;
   const cb=onDone;onDone=null;if(!silent&&cb)cb(!!toRead);
@@ -1503,8 +1517,8 @@ function fillMissing(){load().items.filter(x=>!x.m).slice(0,8).forEach(x=>lookup
 /* ---------- phát âm ---------- */
 function speak(it){
   const key=(it.m&&it.m.say)||it.w;
-  if(it.m&&it.m.vid&&!window.__VSAY&&window.VG&&VG.loadSay){VG.loadSay().then(()=>{if(window.__VSAY)speak(it)});return}
-  const vs=it.m&&it.m.vid&&window.__VSAY&&window.__VSAY[it.m.vid];if(vs){try{speechSynthesis.cancel();new Audio(vs).play().catch(()=>{})}catch(e){}return}  // phát âm của bộ từ vựng trước unit
+  if(it.m&&it.m.vid&&!window.__VSAY&&window.VG&&VG.loadSay){LOA.mo();VG.loadSay().then(()=>{if(window.__VSAY)speak(it)});return}
+  const vs=it.m&&it.m.vid&&window.__VSAY&&window.__VSAY[it.m.vid];if(vs){try{speechSynthesis.cancel()}catch(e){}LOA.play(vs).catch(()=>{});return}  // phát âm của bộ từ vựng trước unit
   if(typeof window.say==='function'&&window.__SAY&&window.__SAY[key]){try{window.say(key);return}catch(e){}}
   try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(it.w);u.lang='en-GB';u.rate=.9;
     const v=speechSynthesis.getVoices().find(v=>/en[-_]GB/i.test(v.lang))||speechSynthesis.getVoices().find(v=>/^en/i.test(v.lang));if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}
@@ -2201,14 +2215,14 @@ function sfx(n){
 let VOICE=null;
 function pickVoice(){try{const v=speechSynthesis.getVoices();VOICE=v.find(x=>/en-GB/i.test(x.lang))||v.find(x=>/^en/i.test(x.lang))||null}catch(e){}}
 try{speechSynthesis.onvoiceschanged=pickVoice;pickVoice()}catch(e){}
-let SAYA=null,SAYQ=[];
-function sayStop(){SAYQ=[];if(SAYA){try{SAYA.onended=null;SAYA.pause()}catch(e){}SAYA=null}try{speechSynthesis.cancel()}catch(e){}}
+let SAYN=0;
+function sayStop(){SAYN++;LOA.stop();try{speechSynthesis.cancel()}catch(e){}}
 /* Phát âm thật (window.__SAY, từ <data>.say.js) nếu có, không thì giọng máy. Nhận 1 chuỗi hoặc mảng các từ. */
-function say(t){const S=window.__SAY||{},list=[].concat(t);sayStop();
-  if(list.every(x=>S[x])){SAYQ=list.slice();const next=()=>{const x=SAYQ.shift();if(!x){SAYA=null;return}const a=new Audio(S[x]);SAYA=a;a.onended=()=>setTimeout(next,350);a.play().catch(()=>{SAYQ=[];sayTTS(list.join('. '))})};next();return}
+function say(t){const S=window.__SAY||{},list=[].concat(t);sayStop();const n=SAYN;
+  if(list.every(x=>S[x])){let i=0;const next=()=>{if(n!==SAYN||i>=list.length)return;LOA.play(S[list[i++]],()=>setTimeout(next,350)).catch(e=>{if(n!==SAYN||(e&&e.name==='AbortError'))return;SAYN++;sayTTS(list.join('. '))})};next();return}   // cả chuỗi từ dùng một thẻ audio: iPhone chỉ cho phát tiếp ở thẻ đã được chạm
   sayTTS(list.join('. '))}
 function sayTTS(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-GB';if(VOICE)u.voice=VOICE;u.rate=.92;speechSynthesis.speak(u)}catch(e){}}
-document.addEventListener('pointerdown',()=>auInit());
+document.addEventListener('pointerdown',()=>{if(!window.SFX)auInit()});   // đã có bộ tiếng chung (kit/keyclick.js) thì không mở thêm bộ phát thứ hai
 
 /* ============ BOOT ============ */
 /* Mở file không kèm #tab thì chạy game trước; có #read, #practice... thì vào thẳng tab đó */
@@ -2248,6 +2262,22 @@ document.addEventListener('pointerdown',()=>auInit());
 
 /* Tiếng gõ phím kiểu bàn phím cơ khi gõ vào ô trả lời (bản ghi phím thật nhúng sẵn, phát bằng Web Audio).
    Kèm bộ tiếng đúng/sai/xong bài (window.SFX). Nút 🔊 nhỏ góc dưới bên trái hiện khi đang gõ hoặc vừa có tiếng, để bật/tắt; lựa chọn lưu ở localStorage 'kc:on' (dùng chung mọi trang). */
+/* ---------- LOA: tiếng đọc từ trên điện thoại ----------
+   iPhone (và trình duyệt trong Zalo, Messenger) chỉ cho phát ở thẻ <audio> đã được chạm một lần, và chỉ tính ngay trong cú chạm.
+   Giọng đọc còn phải tải thì tới lúc phát đã ngoài cú chạm, máy chặn, em không nghe thấy gì. Vì vậy mọi tiếng đọc từ dùng chung
+   một thẻ, và ngay trong cú chạm thì phát trước một đoạn im lặng rất ngắn để giữ quyền phát.
+     LOA.mo(a)          gọi trong cú chạm, trước khi chờ tải: mở thẻ a (bỏ trống = thẻ chung). Mở rồi thì không làm gì.
+     LOA.play(src, het) phát ở thẻ chung, het() khi đọc hết; trả về promise · LOA.stop() · LOA.el() thẻ chung */
+(function(){
+  if(window.LOA)return;
+  var el=null,IM='data:audio/wav;base64,'+btoa('RIFF\xA4\x01\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0@\x1f\0\0@\x1f\0\0\x01\0\x08\0data\x80\x01\0\0'+new Array(385).join('\x80'));
+  function get(){return el||(el=new Audio())}
+  function play(a){var p=a.play();if(p&&p.then)p.then(function(){a.__mo=1},function(e){if(e&&e.name==='AbortError')a.__mo=1});return p||Promise.resolve()}
+  window.LOA={el:get,
+    mo:function(a){if(!a){a=get();if(a.paused)a.onended=a.onerror=null}if(a.__mo||!a.paused)return;a.src=IM;play(a)},
+    play:function(s,het){var a=get();a.onerror=null;a.onended=het||null;a.src=s;return play(a)},
+    stop:function(){if(el){el.onended=null;try{el.pause()}catch(e){}}}};
+})();
 (function(){
   if(window.__KC)return;window.__KC=1;
   var KEY='kc:on',on=localStorage.getItem(KEY)!=='0',ctx=null,btn=null,hideT;
@@ -2292,7 +2322,8 @@ document.addEventListener('pointerdown',()=>auInit());
   function ac(){
     if(!ctx){var A=window.AudioContext||window.webkitAudioContext;if(!A)return null;ctx=new A();
       master=ctx.createGain();master.gain.value=0.65;master.connect(ctx.destination);samp=makeSample(ctx.sampleRate);loadRec()}
-    if(ctx.state==='suspended')ctx.resume();return ctx;
+    if(ctx.state!=='running'){var rp=ctx.resume();if(rp&&rp.catch)rp.catch(function(){})}   /* iPhone sau cuộc gọi, khoá máy: 'interrupted' chứ không phải 'suspended' */
+    return ctx;
   }
   function play(k,rep){
     var now=performance.now();if(now-last<60)return;last=now;          /* gõ quá nhanh thì không chồng tiếng */
